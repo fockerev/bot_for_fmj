@@ -1,22 +1,8 @@
-from __future__ import annotations
-
-import sys
-from pathlib import Path
-
+import re
+import time
 import discord
 from discord.ext import commands
-
-BASE_DIR = Path(__file__).resolve().parent.parent
-if str(BASE_DIR) not in sys.path:
-    sys.path.insert(0, str(BASE_DIR))
-
-from modules.agent_service import MicrosoftAgentService
-from modules.chat_models import ChatRequest
-from modules.chat_service import ChatService
-from modules.config import AppConfig
-from modules.guild_config import GuildConfigManager
-from modules.message_parser import MessageParser, MessageValidationError
-from modules.session_store import SessionStore
+from .admin import confirm_forget
 
 
 def split_discord_message(text: str, limit: int = 1900) -> list[str]:
@@ -35,124 +21,193 @@ def split_discord_message(text: str, limit: int = 1900) -> list[str]:
 
 
 class ChatCog(commands.Cog):
-    def __init__(self, bot: commands.Bot):
+    def __init__(self, bot):
         self.bot = bot
-        self.config: AppConfig = bot.app_config
-        self.logger = bot.app_logger
-        self.guild_config_manager = GuildConfigManager(self.config, BASE_DIR / "data", self.logger)
-        self.session_store = SessionStore(BASE_DIR / "data" / "sessions", self.config.bot.history_size, self.logger)
-        self.agent_service = MicrosoftAgentService()
-        self.chat_service = ChatService(
-            self.config,
-            self.guild_config_manager,
-            self.session_store,
-            self.agent_service,
-            self.logger,
-        )
-        self.message_parser = MessageParser(self.logger)
+        self.svc = bot.conversation
+        bot.chat = self
 
-    @commands.Cog.listener()
-    async def on_message(self, message: discord.Message):
-        if message.author == self.bot.user:
-            return
-        if message.guild is None:
-            return
-        if self.bot.user not in message.mentions:
-            await self.bot.process_commands(message)
-            return
+    def reset(self, g):
+        self.svc.reset(g)
+
+    async def search(self, ctx, query):
+        await ctx.defer()
+
+        async def send(text):
+            return [
+                str(
+                    (
+                        await ctx.send(
+                            chunk, allowed_mentions=discord.AllowedMentions.none()
+                        )
+                    ).id
+                )
+                for chunk in split_discord_message(text)
+            ]
 
         try:
-            async with message.channel.typing():
-                parsed = self.message_parser.parse_discord_message(message, self.bot.user.id)
-                response = await self.chat_service.handle_chat(
-                    ChatRequest(
-                        guild_id=message.guild.id,
-                        user_id=message.author.id,
-                        text=parsed.text,
-                        image_urls=parsed.image_urls,
-                        reference_text=parsed.reference_text,
-                    )
-                )
-            for chunk in split_discord_message(response.text):
-                await message.channel.send(chunk)
-        except MessageValidationError as exc:
-            await message.channel.send(str(exc))
+            await self.svc.ask(
+                str(ctx.guild.id),
+                str(ctx.channel.id),
+                str(ctx.author.id),
+                str(ctx.interaction.id),
+                ctx.author.display_name,
+                query,
+                send,
+                force=True,
+                allowed=lambda: self.can_send(ctx.channel, ctx.guild.me),
+            )
         except Exception:
-            self.logger.exception("error occurred in chat processing")
-            await message.channel.send("なんかエラー出た。時間を置いてもう一度試してな。")
+            self.bot.app_logger.exception(
+                "Search failed", extra={"guild_id": str(ctx.guild.id)}
+            )
+            await ctx.send("検索できませんでした。設定と予算を確認してください。")
 
-    @commands.hybrid_command(name="history", brief="現在Guildの履歴を表示")
-    async def history(self, ctx: commands.Context):
-        effective = self.guild_config_manager.get_effective_config(ctx.guild.id)
-        session = self.session_store.get_session(ctx.guild.id, effective.system_prompt)
-        lines = []
-        for message in session.messages[-10:]:
-            lines.append(f"{message.role}: {message.text_preview(160)}")
-        text = "\n".join(lines) or "履歴はまだありません。"
-        for chunk in split_discord_message(text):
-            await ctx.send(chunk)
-
-    @commands.hybrid_command(name="history_reset", brief="現在Guildの履歴を削除")
-    async def history_reset(self, ctx: commands.Context):
-        self.session_store.reset_session(ctx.guild.id)
-        await ctx.send("履歴をリセットしました。")
-
-    @commands.hybrid_command(name="chara", brief="現在Guildのsystem promptを変更")
-    async def chara(self, ctx: commands.Context, *, text: str):
-        if self.guild_config_manager.update_guild_config(ctx.guild.id, custom_system_prompt=text):
-            self.session_store.refresh_system_prompt(ctx.guild.id, text)
-            await ctx.send("キャラクター設定を更新しました。")
-        else:
-            await ctx.send("設定更新に失敗しました。")
-
-    @commands.hybrid_command(name="chara_reset", brief="system promptをデフォルトへ戻す")
-    async def chara_reset(self, ctx: commands.Context):
-        if self.guild_config_manager.update_guild_config(ctx.guild.id, custom_system_prompt=None):
-            effective = self.guild_config_manager.get_effective_config(ctx.guild.id)
-            self.session_store.refresh_system_prompt(ctx.guild.id, effective.system_prompt)
-            await ctx.send("キャラクター設定をリセットしました。")
-        else:
-            await ctx.send("設定更新に失敗しました。")
-
-    @commands.hybrid_command(name="config", brief="現在Guildの有効設定を表示")
-    async def config(self, ctx: commands.Context):
-        effective = self.guild_config_manager.get_effective_config(ctx.guild.id)
-        text = "\n".join(
-            [
-                f"provider: {effective.provider}",
-                f"model: {effective.model}",
-                f"max_tokens: {effective.max_tokens}",
-                f"temperature: {effective.temperature}",
-                f"image_detail: {effective.image_detail}",
-                f"history_size: {effective.history_size}",
-                f"custom_system_prompt: {bool(effective.custom_system_prompt)}",
-            ]
+    @staticmethod
+    def can_send(channel, member):
+        p = channel.permissions_for(member)
+        return p.view_channel and (
+            p.send_messages_in_threads
+            if isinstance(channel, discord.Thread)
+            else p.send_messages
         )
-        await ctx.send(text)
 
-    @commands.hybrid_command(name="config_set_model", brief="現在Guildのmodelを変更")
-    async def config_set_model(self, ctx: commands.Context, provider: str, model: str):
-        if provider != "openai":
-            await ctx.send("初期実装では provider は openai のみ対応しています。")
+    async def reference(self, m, g, c):
+        ref = m.reference
+        if not ref or ref.channel_id != m.channel.id or not ref.message_id:
+            return None
+        origin = ref.resolved
+        if not origin:
+            try:
+                origin = await m.channel.fetch_message(ref.message_id)
+            except discord.HTTPException:
+                return None
+        if not isinstance(origin, discord.Message) or not self.svc.allowed(
+            g, c, str(origin.id), origin.created_at.timestamp()
+        ):
+            return None
+        return origin
+
+    async def recent(self, m, g, c):
+        n = self.bot.app_config.effective(self.bot.repo, g)["conversation"][
+            "channel_history_limit"
+        ]
+        if not n or not m.channel.permissions_for(m.guild.me).read_message_history:
+            return []
+        try:
+            return [
+                (str(p.id), str(p.author.id), p.author.display_name + ": " + p.content)
+                async for p in m.channel.history(limit=n, before=m)
+                if not p.author.bot
+                and not p.webhook_id
+                and not p.is_system()
+                and not p.content.startswith(self.bot.command_prefix)
+                and self.svc.allowed(g, c, str(p.id), p.created_at.timestamp())
+            ]
+        except discord.HTTPException:
+            return []
+
+    async def explicit(self, m, g, c, u, text, send):
+        correction = re.fullmatch(r"訂正\s+([a-f0-9]{32})\s+(.{1,500})", text)
+        forget = re.fullmatch(r"(?:忘れて|忘却)\s+([a-f0-9]{32})", text)
+        save = re.fullmatch(
+            r"覚えて[：:\s]+(.{1,500})|(.{1,500}?)って覚え(?:て|といて)", text
+        )
+        if correction:
+            self.bot.memory.correct(g, c, u, *correction.groups())
+            await send("記憶を訂正しました。")
+        elif forget:
+            await confirm_forget(await self.bot.get_context(m), [forget[1]])
+        elif save:
+            self.bot.memory.save(g, c, u, (save[1] or save[2]).strip())
+            await send("覚えました。")
+        elif "忘れて" in text or "何覚えて" in text:
+            await send(
+                "自分の記憶は /profile で確認し、/memory_forget で削除できます。"
+            )
+        else:
+            return False
+        return True
+
+    @commands.Cog.listener()
+    async def on_message(self, m):
+        if (
+            not m.guild
+            or m.author.bot
+            or m.webhook_id
+            or m.is_system()
+            or m.content.startswith(self.bot.command_prefix)
+        ):
             return
-        if self.guild_config_manager.update_guild_config(ctx.guild.id, provider=provider, model=model):
-            await ctx.send("モデル設定を更新しました。")
-        else:
-            await ctx.send("設定更新に失敗しました。")
+        g, c, u, r = map(str, (m.guild.id, m.channel.id, m.author.id, m.id))
 
-    @commands.hybrid_command(name="config_reset", brief="現在Guildの設定をデフォルトへ戻す")
-    async def config_reset(self, ctx: commands.Context):
-        if self.guild_config_manager.reset_guild_config(ctx.guild.id):
-            effective = self.guild_config_manager.get_effective_config(ctx.guild.id)
-            self.session_store.refresh_system_prompt(ctx.guild.id, effective.system_prompt)
-            await ctx.send("Guild設定をリセットしました。")
-        else:
-            await ctx.send("設定更新に失敗しました。")
+        def allowed():
+            return self.can_send(m.channel, m.guild.me)
 
-    @commands.hybrid_command(name="help", brief="コマンド一覧")
-    async def help_bot(self, ctx: commands.Context):
-        await ctx.send("/history /history_reset /chara /chara_reset /config /config_set_model /config_reset")
+        if not allowed():
+            return
+        started = time.monotonic()
+
+        async def send(text):
+            ids = []
+            for chunk in split_discord_message(text):
+                if not allowed():
+                    raise PermissionError()
+                method = m.reply if not ids else m.channel.send
+                post = await method(
+                    chunk, allowed_mentions=discord.AllowedMentions.none()
+                )
+                ids.append(str(post.id))
+            return ids
+
+        async with self.svc.lock(g, c):
+            try:
+                origin = await self.reference(m, g, c)
+                pattern = rf"<@!?{self.bot.user.id}>"
+                direct = bool(
+                    re.search(pattern, m.content)
+                    or (origin and origin.author.id == self.bot.user.id)
+                )
+                if not direct and not self.svc.eligible(g, c, u):
+                    return
+                text = re.sub(pattern, "", m.content).strip()
+                if direct and await self.explicit(m, g, c, u, text, send):
+                    return
+                async with m.channel.typing():
+                    await self.svc.handle(
+                        g,
+                        c,
+                        u,
+                        r,
+                        m.author.display_name,
+                        text,
+                        send,
+                        direct=direct,
+                        recent=await self.recent(m, g, c),
+                        reference=(
+                            str(origin.id),
+                            origin.author.display_name + ": " + origin.content,
+                        )
+                        if origin
+                        else None,
+                        attachments=[a.url for a in m.attachments],
+                        reply_images=[a.url for a in origin.attachments]
+                        if origin
+                        else [],
+                        kind="thread"
+                        if isinstance(m.channel, discord.Thread)
+                        else "channel",
+                        allowed=allowed,
+                        started=started,
+                    )
+            except (discord.HTTPException, PermissionError) as exc:
+                self.bot.app_logger.warning("Chat denied", extra={"guild_id": g})
+                if isinstance(exc, PermissionError) and allowed():
+                    await send("権限・予算・モデルの料金設定を確認してください。")
+            except Exception:
+                self.bot.app_logger.exception("Chat failed", extra={"guild_id": g})
+                if allowed():
+                    await send("処理に失敗しました。入力を確認してください。")
 
 
-async def setup(bot: commands.Bot):
+async def setup(bot):
     await bot.add_cog(ChatCog(bot))

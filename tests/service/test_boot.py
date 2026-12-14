@@ -1,0 +1,61 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+import pytest
+from bot.cogs.chat import ChatCog
+from bot.modules.config import AppConfig
+from bot.modules.repository import Repository
+from bot.modules.conversation_service import ConversationService
+from bot.modules.memory_service import MemoryService
+import logging, contextlib
+
+
+@pytest.mark.asyncio
+async def test_cog(tmp_path):
+    assert hasattr(ChatCog, "search")
+    bot = SimpleNamespace(
+        app_config=AppConfig.load("bot/setting.yaml"),
+        app_logger=logging.getLogger(),
+        command_prefix="!",
+        repo=Repository(tmp_path),
+        user=SimpleNamespace(id=9),
+        guilds=[],
+    )
+
+    async def chat(g, r, ms, *args):
+        return "hi", []
+
+    bot.memory = MemoryService(bot.repo, bot.app_config, None)
+    bot.conversation = ConversationService(
+        bot.repo, bot.app_config, bot.memory, SimpleNamespace(chat=chat)
+    )
+    cog = ChatCog(bot)
+
+    async def history(**kwargs):
+        if False:
+            yield
+
+    channel = SimpleNamespace(
+        id=1,
+        permissions_for=lambda _: SimpleNamespace(
+            view_channel=True, send_messages=True, read_message_history=True
+        ),
+        history=history,
+        typing=contextlib.nullcontext,
+    )
+    m = SimpleNamespace(
+        guild=SimpleNamespace(id=5, me=None),
+        id=11,
+        content="<@9> hi",
+        channel=channel,
+        author=SimpleNamespace(id=3, display_name="Tom", bot=False),
+        webhook_id=None,
+        is_system=lambda: False,
+        attachments=[],
+        reference=None,
+        reply=AsyncMock(return_value=SimpleNamespace(id=13)),
+    )
+    await cog.on_message(m)
+    await cog.on_message(m)
+    m.reply.assert_awaited_once()
+    assert bot.repo.scalar("select count(*) from turns where status='sent'") == 1
+    bot.repo.db.close()
