@@ -336,3 +336,25 @@ async def test_legacy_quarantine_including_attachments(service):
     assert db.scalar("select count(*) from background_jobs") == 0
     assert db.scalar("select relative_path from attachments")
     assert not db.scalar("select count(*) from summaries")
+
+
+async def test_conflicting_auto_memory_prompts_for_correction(service):
+    mid = turn(service)
+    key = service.save("1", "2", "3", "coffee")
+    service.clock[0] += 601
+
+    async def ai(g, r, p, t):
+        if p == "embedding":
+            return [1, 2]
+        if p == "summarization":
+            return "drinks"
+        return json.dumps(
+            [dict(category="fact", source_ids=[mid], text="tea", conflict_id=key)]
+        )
+
+    service.ai = ai
+    await service.run_due()
+    assert service.repo.scalar("select count(*) from memories") == 1
+    assert service.repo.scalar("select conflict_id from memory_conflicts") == key
+    service.correct("1", "2", "3", key, "tea")
+    assert not service.repo.scalar("select count(*) from memory_conflicts")

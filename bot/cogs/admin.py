@@ -378,6 +378,15 @@ def describe(ctx, name, level, opt, g, c, u):
     )
     return "\n".join(
         f"{mid} {text}"
+        + (
+            "（以前の発言と異なります。変更する場合はBot宛に「訂正 ID 新しい内容」と送信してください）"
+            if db.scalar(
+                "SELECT 1 FROM memory_conflicts WHERE guild_id=? AND conflict_id=?",
+                g,
+                mid,
+            )
+            else ""
+        )
         for mid, text, scope in rows
         if scope == "channel" or bot.memory.visible_shared(g, mid)
     )

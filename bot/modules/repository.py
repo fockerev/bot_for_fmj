@@ -23,7 +23,7 @@ class Repository:
         self.run("PRAGMA foreign_keys=ON")
         self.run("PRAGMA journal_mode=WAL")
         version = self.scalar("PRAGMA user_version")
-        if version > 1:
+        if version > 2:
             raise RuntimeError("Unknown schema")
         if not version:
             self.db.executescript(
@@ -32,6 +32,11 @@ class Repository:
                 + "COMMIT;"
             )
         with self.tx():
+            if version < 2:
+                self.run("""CREATE TABLE memory_conflicts(
+                 guild_id TEXT, conflict_id TEXT, PRIMARY KEY(guild_id,conflict_id),
+                 FOREIGN KEY(guild_id,conflict_id) REFERENCES memories ON DELETE CASCADE)""")
+                self.run("pragma user_version=2")
             self.run(
                 "UPDATE turns SET status='failed' WHERE status IN ('pending','processing')"
             )

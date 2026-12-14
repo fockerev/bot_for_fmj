@@ -131,6 +131,9 @@ class MemoryService(Worker):
             )
             if not version:
                 raise PermissionError
+            r.run(
+                "delete from memory_conflicts where guild_id=? and conflict_id=?", g, id
+            )
             r.bump(g)
             r.run(
                 "UPDATE memory_fts SET text=? WHERE guild_id=? AND memory_id=?",
