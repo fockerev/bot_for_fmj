@@ -10,7 +10,7 @@ DEFAULTS = yaml.safe_load(Path(__file__).with_name("defaults.yaml").read_text())
 def items(obj, prefix=""):
     for key, value in obj.items():
         path = prefix + key
-        if isinstance(value, dict):
+        if isinstance(value, dict) and value:
             yield from items(value, path + ".")
         else:
             yield path, value
@@ -43,6 +43,8 @@ class Options:
         self.prices = data.get("prices", {})
         self.price_version = str(data.get("price_version", "local"))
         for section in DEFAULTS:
+            if not isinstance(data.get(section, {}), dict):
+                raise ValueError(section)
             for path, value in items(data.get(section, {}), section + "."):
                 assign(self.options, path, value)
                 self.explicit.add(path)
@@ -79,6 +81,8 @@ class Options:
 
     def validate(self, opt):
         default = dict(items(DEFAULTS))
+        if default.keys() - dict(items(opt)).keys():
+            raise ValueError("Missing option")
         for key, val in items(opt):
             expected = default.get(key)
             if type(expected) in (int, bool) and type(val) != type(expected):

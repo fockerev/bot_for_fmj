@@ -23,3 +23,11 @@ def test_t11_t12(tmp_path):
     with pytest.raises(ValueError):
         cfg.validate(opts)
     repo.db.close()
+
+
+def test_reject_empty_mapping_for_boolean(tmp_path):
+    cfg = AppConfig.load("bot/setting.yaml")
+    opts = cfg.effective(None, None)
+    opts["conversation"]["continuation"]["enabled"] = {}
+    with pytest.raises(ValueError):
+        cfg.validate(opts)
