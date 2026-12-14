@@ -80,6 +80,10 @@ class ChatCog(commands.Cog):
         origin = ref.resolved
         if not origin:
             try:
+                revision = self.bot.repo.revision(g)
+                received = getattr(m, "created_at", None)
+                if received and not self.svc.allowed(g, c, r, received.timestamp()):
+                    return
                 origin = await m.channel.fetch_message(ref.message_id)
             except discord.HTTPException:
                 return None
@@ -109,6 +113,12 @@ class ChatCog(commands.Cog):
             return []
 
     async def explicit(self, m, g, c, u, text, send):
+        if self.bot.repo.scalar(
+            "SELECT 1 FROM excluded_posts WHERE guild_id=? AND discord_id=?",
+            g,
+            str(m.id),
+        ):
+            return True
         correction = re.fullmatch(r"訂正\s+([a-f0-9]{32})\s+(.{1,500})", text)
         forget = re.fullmatch(r"(?:忘れて|忘却)\s+([a-f0-9]{32})", text)
         save = re.fullmatch(
@@ -167,7 +177,13 @@ class ChatCog(commands.Cog):
 
         async with self.svc.lock(g, c):
             try:
+                revision = self.bot.repo.revision(g)
+                received = getattr(m, "created_at", None)
+                if received and not self.svc.allowed(g, c, r, received.timestamp()):
+                    return
                 origin = await self.reference(m, g, c)
+                if self.bot.repo.revision(g) != revision:
+                    return
                 pattern = rf"<@!?{self.bot.user.id}>"
                 direct = bool(
                     re.search(pattern, m.content)
@@ -179,6 +195,9 @@ class ChatCog(commands.Cog):
                 if direct and await self.explicit(m, g, c, u, text, send):
                     return
                 async with m.channel.typing():
+                    recent = await self.recent(m, g, c)
+                    if revision != self.bot.repo.revision(g) or not allowed():
+                        return
                     await self.svc.handle(
                         g,
                         c,
@@ -188,7 +207,7 @@ class ChatCog(commands.Cog):
                         text,
                         send,
                         direct=direct,
-                        recent=await self.recent(m, g, c),
+                        recent=recent,
                         reference=(
                             str(origin.id),
                             origin.author.display_name + ": " + origin.content,

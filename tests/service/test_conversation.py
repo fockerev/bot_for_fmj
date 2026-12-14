@@ -101,3 +101,55 @@ async def test_forgotten_input_is_not_reprocessed(tmp_path):
     assert len(model.calls) == 1
     assert not db.scalar("select count(*) from turns")
     db.db.close()
+
+
+async def test_cancelled_continuation_never_resumes(tmp_path):
+    from bot.modules.conversation_service import ConversationService
+
+    db = Repository(tmp_path)
+    cfg = AppConfig.load("bot/setting.yaml")
+    cfg.options["conversation"]["continuation"]["enabled"] = True
+    model = Model()
+    svc = ConversationService(db, cfg, MemoryService(db, cfg, model), model)
+
+    async def send(text):
+        return ["100"]
+
+    await svc.ask("1", "2", "3", "96", "user", "hello", send)
+
+    class ResetDuringJudgement(Model):
+        async def __call__(self, *args):
+            svc.reset("1")
+            return '{"continue":true}'
+
+    svc.ai = ResetDuringJudgement()
+    await svc.ask("1", "2", "3", "97", "user", "again", send, direct=False)
+    assert not svc.ai.calls
+    assert not svc.eligible("1", "2", "3")
+    db.db.close()
+
+
+async def test_attachment_only_vision_failure_survives_for_retry(tmp_path, monkeypatch):
+    from bot.modules import conversation_service as cs
+
+    db = Repository(tmp_path)
+    cfg = AppConfig.load("bot/setting.yaml")
+    model = Model()
+    svc = cs.ConversationService(db, cfg, MemoryService(db, cfg, model), model)
+
+    async def prepare(*args):
+        return [], [(b"data", "image/png", None)], ["画像を読み取れません"]
+
+    monkeypatch.setattr(cs, "prepare", prepare)
+    sent = []
+
+    async def send(text):
+        sent.append(text)
+        return ["100"]
+
+    await svc.ask(
+        "1", "2", "3", "96", "user", "", send, attachments=["https://example.org/image"]
+    )
+    assert sent and "画像" in sent[0] and not model.calls
+    assert db.scalar("select count(*) from attachments where description is null") == 1
+    db.db.close()

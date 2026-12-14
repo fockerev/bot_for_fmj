@@ -180,7 +180,9 @@ class ConversationService:
         cont = opt["conversation"]["continuation"]
         count = 0
         if not direct:
-            _, _, turns, previous = self.active[k]
+            active = self.active[k]
+            _, _, turns, previous = active
+            generation = db.revision(g)
             try:
                 result = await self.ai(
                     g, r, "relevance", json.dumps([previous, text], ensure_ascii=False)
@@ -188,6 +190,13 @@ class ConversationService:
                 if json.loads(result).get("continue") is not True:
                     return
             except Exception:
+                return
+            if (
+                self.active.get(k) is not active
+                or db.revision(g) != generation
+                or not self.eligible(g, c, u)
+                or not allowed()
+            ):
                 return
             count = turns + 1
         if not text and not attachments and not reply_images:
@@ -218,32 +227,44 @@ class ConversationService:
                 text, attachments, reply_images, opt, vision
             )
             if not extra and not text:
-                raise ValueError("画像を読み取れません。再添付してください。")
-            if re.search("もう一度|再確認|再解析", text):
-                row = db.run(
-                    """select a.relative_path,a.mime from attachments a join messages m on a.guild_id=m.guild_id and a.message_id=m.id join turns t on t.guild_id=m.guild_id and t.request_id=m.request_id where a.guild_id=? and m.channel_id=? and t.status='sent' and a.relative_path is not null order by a.created_at desc limit 1""",
-                    g,
-                    c,
-                ).fetchone()
-                if row:
-                    path = db.root / row[0]
-                    if (
-                        path.resolve().is_relative_to(
-                            (db.root / "attachments" / g).resolve()
-                        )
-                        and path.is_file()
-                    ):
-                        extra.append(
-                            await vision(
-                                await asyncio.to_thread(path.read_bytes), row[1]
+                # Preserve validated bytes for the vision worker without asking
+                # the chat model to describe an image it hasn't seen.
+                answer = (
+                    "\n".join(warnings) or "画像を読み取れません。再添付してください。"
+                )
+                tools = []
+            else:
+                if (
+                    re.search(
+                        r"(画像|写真|添付).*(もう一度|再確認|再解析)|(もう一度|再確認|再解析).*(画像|写真|添付)",
+                        text,
+                    )
+                    and not attachments
+                ):
+                    row = db.run(
+                        """select a.relative_path,a.mime from attachments a join messages m on a.guild_id=m.guild_id and a.message_id=m.id join turns t on t.guild_id=m.guild_id and t.request_id=m.request_id where a.guild_id=? and m.channel_id=? and t.status='sent' and a.relative_path is not null order by a.created_at desc limit 1""",
+                        g,
+                        c,
+                    ).fetchone()
+                    if row:
+                        path = db.root / row[0]
+                        if (
+                            path.resolve().is_relative_to(
+                                (db.root / "attachments" / g).resolve()
                             )
-                        )
-            messages = await self.context(
-                g, c, u, r, name, text, opt, recent, reference, extra
-            )
-            check()
-            answer, tools = await self.ai.chat(g, r, messages, force, recall)
-            answer = "\n".join([answer, *warnings])
+                            and path.is_file()
+                        ):
+                            extra.append(
+                                await vision(
+                                    await asyncio.to_thread(path.read_bytes), row[1]
+                                )
+                            )
+                messages = await self.context(
+                    g, c, u, r, name, text, opt, recent, reference, extra
+                )
+                check()
+                answer, tools = await self.ai.chat(g, r, messages, force, recall)
+                answer = "\n".join([answer, *warnings])
             check()
             with db.tx():
                 mid = db.message(

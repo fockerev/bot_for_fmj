@@ -148,3 +148,21 @@ async def test_fake_no_network(monkeypatch, tmp_path):
     )
     assert await chat_cli.run(args) == 0
     fetch.assert_not_called()
+
+
+async def test_forgotten_command_is_not_replayed(tmp_path):
+    bot = SimpleNamespace(repo=Repository(tmp_path), conversation=None)
+    cfg = AppConfig.load("bot/setting.yaml")
+    bot.memory = MemoryService(bot.repo, cfg, None)
+    bot.conversation = ConversationService(bot.repo, cfg, bot.memory, None)
+    cog = ChatCog(bot)
+    msg = SimpleNamespace(id=123)
+
+    async def save():
+        return await cog.explicit(msg, "1", "2", "3", "覚えて 猫好き", AsyncMock())
+
+    await save()
+    bot.memory.forget("1", [bot.repo.scalar("select id from memories")])
+    await save()
+    assert not bot.repo.scalar("select count(*) from memories")
+    bot.repo.db.close()
