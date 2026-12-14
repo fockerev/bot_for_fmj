@@ -136,6 +136,13 @@ class Repository:
                 path.unlink(missing_ok=True)
 
     def import_legacy(self, root):
+        try:
+            self._import_legacy(root)
+        except Exception:
+            self.cleanup_files()
+            raise
+
+    def _import_legacy(self, root):
         root = Path(root)
         files = [
             root / "guild_configs.json",

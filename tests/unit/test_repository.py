@@ -56,3 +56,32 @@ def test_t01_t03(tmp_path):
         db.import_legacy(root)
     assert not db.rows("pragma foreign_key_check")
     db.db.close()
+
+
+def test_rollback_files(tmp_path):
+    old = tmp_path / "old" / "sessions"
+    old.mkdir(parents=True)
+    (old / "guild_1.json").write_text(
+        json.dumps(
+            dict(
+                guild_id=1,
+                messages=[
+                    dict(
+                        role="user",
+                        created_at="2026-12-01T00:00:00+00:00",
+                        content=[
+                            dict(
+                                type="image_url", image_url="data:image/png;base64,eA=="
+                            )
+                        ],
+                    )
+                ],
+            )
+        )
+    )
+    (old / "guild_2.json").write_text("{")
+    db = Repository(tmp_path)
+    with pytest.raises(ValueError):
+        db.import_legacy(old.parent)
+    assert not list(tmp_path.glob("attachments/*/*"))
+    db.db.close()
