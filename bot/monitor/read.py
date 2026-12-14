@@ -133,7 +133,10 @@ def overview(repo, config, g):
     global_limit = usage.limit("global")
     images = size = 0
     root = repo.root.resolve()
-    for (rel,) in repo.run("SELECT relative_path FROM attachments WHERE guild_id=?", g):
+    for (rel,) in repo.run(
+        "SELECT relative_path FROM attachments WHERE guild_id=? AND relative_path IS NOT NULL",
+        g,
+    ):
         path = root / rel
         if path.resolve() != path or path.parent != root / "attachments" / g:
             continue

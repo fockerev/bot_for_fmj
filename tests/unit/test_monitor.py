@@ -115,6 +115,8 @@ async def test_m03_m04_history_selection_and_usage(client, setup):
     assert rows[1]["response_ms"] is None
     overview = (await web.get(BASE + "overview")).json()["data"]
     assert overview["image_bytes"] == 8
+    repo.run("update attachments set relative_path=NULL")
+    assert (await web.get(BASE + "overview")).json()["data"]["image_bytes"] == 0
 
 
 async def test_m05_error_isolation_and_sources(client, setup):
