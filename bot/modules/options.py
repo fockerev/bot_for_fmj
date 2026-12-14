@@ -37,11 +37,39 @@ def micros(x):
     return int(n)
 
 
+def validate_prices(prices):
+    if not isinstance(prices, dict):
+        raise ValueError("prices")
+    for model, rate in prices.items():
+        if (
+            not isinstance(model, str)
+            or not model.strip()
+            or not isinstance(rate, dict)
+        ):
+            raise ValueError("prices.model")
+        purposes = rate.get("purposes")
+        if (
+            not isinstance(purposes, list)
+            or not purposes
+            or any(p not in DEFAULTS["models"] for p in purposes)
+        ):
+            raise ValueError(f"prices.{model}.purposes")
+        required = ["input", "output", "max_input"]
+        if "web_search" in purposes:
+            required.append("search")
+        for field in required:
+            if type(rate.get(field)) is not int or rate[field] < 0:
+                raise ValueError(f"prices.{model}.{field}")
+        if rate["max_input"] == 0 or type(rate.get("temperature", True)) is not bool:
+            raise ValueError(f"prices.{model}")
+
+
 class Options:
     def configure(self, data):
         self.options = deepcopy(DEFAULTS)
         self.explicit = set()
         self.prices = data.get("prices", {})
+        validate_prices(self.prices)
         self.price_version = str(data.get("price_version", "local"))
         for section in DEFAULTS:
             if not isinstance(data.get(section, {}), dict):
@@ -115,5 +143,21 @@ class Options:
                 raise ValueError(key)
         for scope in ["guild", "global"]:
             micros(opt["usage"][scope + "_limit_usd"])
-        if not all(type(x) is int and 0 < x <= 100 for x in opt["usage"]["thresholds"]):
-            raise ValueError("thresholds")
+        usage = opt["usage"]
+        thresholds = usage["thresholds"]
+        if (
+            not isinstance(thresholds, list)
+            or not thresholds
+            or not all(type(x) is int and 0 < x <= 100 for x in thresholds)
+            or sorted(set(thresholds)) != thresholds
+        ):
+            raise ValueError("usage.thresholds")
+        channel = usage["notification_channel_id"]
+        if channel is not None and (
+            not str(channel).isascii()
+            or not str(channel).isdecimal()
+            or not 0 < int(channel) < 2**64
+        ):
+            raise ValueError("usage.notification_channel_id")
+        if usage["timezone"] != "Asia/Tokyo":
+            raise ValueError("usage.timezone")
