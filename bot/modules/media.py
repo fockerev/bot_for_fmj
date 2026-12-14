@@ -20,7 +20,12 @@ _TEXT = {"text/plain", "text/html"}
 
 def _public(address):
     ip = ipaddress.ip_address(address)
-    if not ip.is_global or ip.is_multicast or ip.is_reserved or (ip.version == 6 and ip.is_site_local):
+    if (
+        not ip.is_global
+        or ip.is_multicast
+        or ip.is_reserved
+        or (ip.version == 6 and ip.is_site_local)
+    ):
         raise ValueError("Non-public address")
 
 
@@ -42,8 +47,14 @@ class _Pinned(aiohttp.abc.AbstractResolver):
 
 async def _destination(url):
     host = url.raw_host
-    if (url.scheme != "https" or not host or "%" in host or url.port != 443
-            or url.raw_user is not None or url.raw_password is not None):
+    if (
+        url.scheme != "https"
+        or not host
+        or "%" in host
+        or url.port != 443
+        or url.raw_user is not None
+        or url.raw_password is not None
+    ):
         raise ValueError("Invalid HTTPS link")
     try:
         ipaddress.ip_address(host)
@@ -58,8 +69,16 @@ async def _destination(url):
     records = []
     for family, _, proto, _, address in addresses:
         _public(address[0])
-        records.append(dict(hostname=host, host=address[0], port=443, family=family,
-                            proto=proto, flags=socket.AI_NUMERICHOST))
+        records.append(
+            dict(
+                hostname=host,
+                host=address[0],
+                port=443,
+                family=family,
+                proto=proto,
+                flags=socket.AI_NUMERICHOST,
+            )
+        )
     if not records:
         raise ValueError("No address")
     return _Pinned(host, records)
@@ -169,7 +188,11 @@ async def prepare(text, attachments, reply_images, options, vision):
         warnings.append("URLは先頭3件まで読み取ります。")
 
     seen = {}
-    for label, sources in (("添付", attachments), ("URL", links[:3]), ("返信元", reply_images)):
+    for label, sources in (
+        ("添付", attachments),
+        ("URL", links[:3]),
+        ("返信元", reply_images),
+    ):
         for index, source in enumerate(sources, 1):
             is_link = label == "URL"
             name = source if is_link else f"{label}画像{index}"
@@ -194,17 +217,21 @@ async def prepare(text, attachments, reply_images, options, vision):
                     continue
                 await asyncio.to_thread(_validate, data, mime)
                 seen[digest] = None
+                if label == "添付":
+                    images.append((data, mime, None))
                 description = await vision(data, mime)
                 if not isinstance(description, str) or not description.strip():
                     raise ValueError("No description")
                 seen[digest] = len(context)
                 context.append(f"{name}\n{description}")
                 if label == "添付":
-                    images.append((data, mime, description))
+                    images[-1] = (data, mime, description)
             except Exception:
                 # Isolate each network, decoder or model failure. Never expose signed CDN URLs.
                 if is_link:
-                    warnings.append(f"{index}件目のURLを読み取れません。本文を貼り付けてください。")
+                    warnings.append(
+                        f"{index}件目のURLを読み取れません。本文を貼り付けてください。"
+                    )
                 else:
                     warnings.append(f"{name} を読み取れません。")
     if warnings and not context and not text.strip():

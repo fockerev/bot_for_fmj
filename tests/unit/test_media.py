@@ -21,7 +21,7 @@ class Response:
 
     async def iter_chunked(self, size):
         for start in range(0, len(self.data), size):
-            yield self.data[start:start + size]
+            yield self.data[start : start + size]
 
 
 @pytest.fixture
@@ -31,7 +31,9 @@ async def pages(monkeypatch):
     async def resolve(host, port, **kwargs):
         records = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", port))]
         if host == "mixed.example":
-            records.append((socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", port, 0, 0)))
+            records.append(
+                (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", port, 0, 0))
+            )
         return records
 
     @asynccontextmanager
@@ -50,17 +52,30 @@ async def no_vision(*args):
 
 
 async def test_T14_extract_limit_and_source(pages):
-    pages[BASE] = Response(b"<style>x</style><script>x</script><p>" + b"a" * 12001 + b"</p>", "text/html")
+    pages[BASE] = Response(
+        b"<style>x</style><script>x</script><p>" + b"a" * 12001 + b"</p>", "text/html"
+    )
     context, images, warnings = await prepare(BASE, [], [], OPTIONS, no_vision)
     assert not warnings and not images
-    assert BASE in context[0] and "a" * 12000 in context[0] and "a" * 12001 not in context[0]
+    assert (
+        BASE in context[0]
+        and "a" * 12000 in context[0]
+        and "a" * 12001 not in context[0]
+    )
     assert "x" not in context[0].replace(BASE, "")
 
 
-@pytest.mark.parametrize("location", [
-    "https://127.0.0.1", "https://mixed.example", "http://example.org",
-    "https://me@example.org", "https://example.org:80", "https://[::1]",
-])
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://127.0.0.1",
+        "https://mixed.example",
+        "http://example.org",
+        "https://me@example.org",
+        "https://example.org:80",
+        "https://[::1]",
+    ],
+)
 async def test_T14_unsafe_redirect_never_contacted(pages, location):
     pages[BASE] = Response(status=302, Location=location)
     context, images, warnings = await prepare(BASE, [], [], OPTIONS, no_vision)
@@ -68,7 +83,9 @@ async def test_T14_unsafe_redirect_never_contacted(pages, location):
 
 
 async def test_T14_reject_inflated_text_and_invalid_images(pages):
-    pages[BASE] = Response(gzip.compress(b"a" * 2097153), **{"Content-Encoding": "gzip"})
+    pages[BASE] = Response(
+        gzip.compress(b"a" * 2097153), **{"Content-Encoding": "gzip"}
+    )
     pages[BASE + "/fake"] = Response(b"not png", "image/png")
     pages[BASE + "/wrong"] = Response(png("red"), "image/jpeg")
     context, images, warnings = await prepare(
@@ -96,9 +113,17 @@ async def test_T15_dedup_order_and_current_attachment_only(pages):
         return f"image {len(calls)}"
 
     context, images, warnings = await prepare(
-        f"{BASE}/same {BASE}/url", [BASE, BASE + "/large"], [BASE + "/reply"], OPTIONS, vision
+        f"{BASE}/same {BASE}/url",
+        [BASE, BASE + "/large"],
+        [BASE + "/reply"],
+        OPTIONS,
+        vision,
     )
-    assert calls == [(data, "image/png"), (png("green"), "image/png"), (png("blue"), "image/png")]
+    assert calls == [
+        (data, "image/png"),
+        (png("green"), "image/png"),
+        (png("blue"), "image/png"),
+    ]
     assert images == [(data, "image/png", "image 1")]
     assert BASE + "/url" in "\n".join(context)
     assert BASE + "/same" in "\n".join(context)
@@ -111,7 +136,9 @@ async def test_T15_expired_attachment(pages):
     assert not context and not images and "再添付" in "".join(warnings)
 
 
-@pytest.mark.parametrize("source", ["https://[2606:4700:4700::1111]", BASE + "/wiki/Paris_(mythology)"])
+@pytest.mark.parametrize(
+    "source", ["https://[2606:4700:4700::1111]", BASE + "/wiki/Paris_(mythology)"]
+)
 async def test_T14_preserves_balanced_source(pages, source):
     pages[source] = Response(b"article")
     context, _, warnings = await prepare(f"<{source}>", [], [], OPTIONS, no_vision)
@@ -140,5 +167,18 @@ async def test_T15_limit_skips_reply_download(pages):
     async def vision(raw, mime):
         return "red"
 
-    context, images, warnings = await prepare("", [BASE], [BASE + "/reply"], options, vision)
+    context, images, warnings = await prepare(
+        "", [BASE], [BASE + "/reply"], options, vision
+    )
     assert images and context and warnings
+
+
+async def test_vision_retry_keeps_validated_bytes(pages):
+    raw = png("red")
+    pages[BASE] = Response(raw, "image/png")
+
+    async def failed(*args):
+        raise TimeoutError()
+
+    _, images, warnings = await prepare("test", [BASE], [], OPTIONS, failed)
+    assert images == [(raw, "image/png", None)] and warnings
