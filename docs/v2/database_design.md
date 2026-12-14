@@ -13,7 +13,7 @@ Composeの名前付きVolume bot-data を /app/data にマウント。xurl-cache
 |characters|G|system_prompt, updated_at。未設定なら行なし|
 |users|U|display_name, last_seen_at, interaction_count|
 |channels|K|kind(channel/thread/legacy/cli), reset_before?|
-|turns|G,request_id|channel_id, status(processing/pending/sent/failed), created_at, sent_at?|
+|turns|G,request_id|channel_id, status(processing/pending/sent/failed), created_at, sent_at?, response_ms?（非負INTEGER）, tool_names_json?（実行順の名前配列）|
 |messages|G,id|channel_id, request_id, discord_ids_json, user_id?, display_name?, role(user/assistant), text, reply_to?, created_at, processed(0/1), UNIQUE(G,request_id,role)|
 |attachments|G,id|message_id, relative_path?, mime, byte_size, sha256, description?, created_at|
 |summaries|G,id|channel_id, text, source_ids_json, created_at|

@@ -29,3 +29,5 @@
 ## 実装完了時の記録
 
 リポジトリ直下で `python -m pytest -m "not smoke and not requires_api_key"`、bot内で `python -m tools.chat_cli --guild-id 1 --fake-agent --text hello`。件数、失敗、skip、未実施理由を記録。Fake経路で外部通信を禁止。T01のDocker試験は専用環境で別途必須。実APIの疎通・Discord実機確認は専用テストGuildと予算を用意して別記。AIの文章の完全一致を合否に使わず、宛先、入力、ツール引数、保存結果と呼出し数を検証する。
+
+R8 の追加試験は[モニター受入試験 M01–M06](monitor_design.md)を正本とし、総合試験に含める。

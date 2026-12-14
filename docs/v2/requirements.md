@@ -15,6 +15,7 @@
 |R5|自動・明示Web検索、X、添付・画像URL・一般URLの理解|[Agent](agent_design.md)|T13–15|
 |R6|履歴は要約、画像は説明を残して期限削除。本人の削除要求を優先|[記憶](memory_design.md)|T16–17|
 |R7|月次の記録・警告・上限。管理者と指定ロールで操作を制御|[モジュール](module_detail_design.md)、[コマンド](discord_commands.md)|T18–21|
+|R8|SSH経由で稼働状況・実効設定・エラー・直近対話を閲覧|[モニター](monitor_design.md)|M01–06|
 
 ## 初版の境界
 
