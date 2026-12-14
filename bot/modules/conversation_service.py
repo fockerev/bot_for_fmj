@@ -37,11 +37,11 @@ class ConversationService:
 
     def allowed(self, g, c, post, ts):
         cutoff = self.db.scalar(
-            "select max(coalesce(reset_before,0),coalesce(purged_at,0)) from guilds left join channels using(guild_id) where guild_id=? and channel_id=?",
+            "select max(coalesce(reset_before,0),coalesce(purged_at,0)) from guilds left join channels on channels.guild_id=guilds.guild_id and channel_id=?2 where guilds.guild_id=?1",
             g,
             c,
         )
-        return ts > (cutoff or 0) and not self.db.scalar(
+        return int(ts) > (cutoff or 0) and not self.db.scalar(
             "select 1 from excluded_posts where guild_id=? and discord_id=?", g, post
         )
 

@@ -65,3 +65,14 @@ async def test_t04_t06(tmp_path):
     await ask(15)
     assert "failed" not in str(model.calls[-1])
     db.db.close()
+
+
+async def test_purge_excludes_deleted_channels(tmp_path):
+    from bot.modules.conversation_service import ConversationService
+
+    db = Repository(tmp_path)
+    db.ensure("1")
+    db.run("update guilds set purged_at=1000")
+    svc = ConversationService(db, None, None, None)
+    assert not svc.allowed("1", "42", "55", 900)
+    db.db.close()

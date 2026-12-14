@@ -57,6 +57,11 @@ async def test_cog(tmp_path):
     await cog.on_message(m)
     await cog.on_message(m)
     m.reply.assert_awaited_once()
+    m.id = 99
+    m.content = "<@9> 覚えて 猫好き"
+    await cog.on_message(m)
+    bot.memory.forget("5", [bot.repo.scalar("select id from memories")])
+    assert not bot.conversation.allowed("5", "1", "99", bot.repo.now())
     assert bot.repo.scalar("select count(*) from turns where status='sent'") == 1
     bot.repo.db.close()
 

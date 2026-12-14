@@ -113,12 +113,16 @@ class ChatCog(commands.Cog):
             r"覚えて[：:\s]+(.{1,500})|(.{1,500}?)って覚え(?:て|といて)", text
         )
         if correction:
-            self.bot.memory.correct(g, c, u, *correction.groups())
+            self.bot.memory.correct(
+                g, c, u, *correction.groups(), source_ids=["post:" + str(m.id)]
+            )
             await send("記憶を訂正しました。")
         elif forget:
             await confirm_forget(await self.bot.get_context(m), [forget[1]])
         elif save:
-            self.bot.memory.save(g, c, u, (save[1] or save[2]).strip())
+            self.bot.memory.save(
+                g, c, u, (save[1] or save[2]).strip(), source_ids=["post:" + str(m.id)]
+            )
             await send("覚えました。")
         elif "忘れて" in text or "何覚えて" in text:
             await send(
