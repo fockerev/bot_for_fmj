@@ -324,3 +324,15 @@ async def test_T08_invalid_embedding_response_falls_back(service):
 
     m.ai = model
     assert await m.search("1", "2", "3", "tea") == ["tea"]
+
+
+async def test_legacy_quarantine_including_attachments(service):
+    db = service.repo
+    turn(service, "legacy")
+    mid = db.scalar("select id from messages limit 1")
+    db.image("1", mid, b"x", "image/png", None, db.now())
+    service.clock[0] += 100 * 86400
+    await service.run_due()
+    assert db.scalar("select count(*) from background_jobs") == 0
+    assert db.scalar("select relative_path from attachments")
+    assert not db.scalar("select count(*) from summaries")

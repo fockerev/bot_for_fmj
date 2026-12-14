@@ -40,6 +40,8 @@ class Worker:
             self._queue(g, None, "embedding", [key], self.repo.now(), model, version)
 
     def schedule(self, g, c):
+        if c == "legacy":
+            return
         r = self.repo
         cfg = self.config.effective(r, g)["memory"]
         limit = cfg["batch_messages"]
@@ -121,7 +123,7 @@ class Worker:
             with r.tx():
                 r.run("DELETE FROM memories WHERE guild_id=? AND expires_at<=?", g, now)
                 for aid, path, ts, desc in r.rows(
-                    "SELECT id,relative_path,created_at,description FROM attachments WHERE guild_id=? AND relative_path IS NOT NULL",
+                    "SELECT id,relative_path,created_at,description FROM attachments WHERE guild_id=? AND relative_path IS NOT NULL AND message_id IN (SELECT id FROM messages WHERE guild_id=attachments.guild_id AND channel_id!='legacy')",
                     g,
                 ):
                     if ts <= now - cfg["image_days"] * 86400:
@@ -137,7 +139,7 @@ class Worker:
                 expired = []
                 for req, c, processed in r.rows(
                     """SELECT t.request_id,t.channel_id,min(m.processed) FROM turns t JOIN messages m
-                    USING(guild_id,request_id) WHERE t.guild_id=? AND t.created_at<=? AND t.status='sent' GROUP BY t.request_id""",
+                    USING(guild_id,request_id) WHERE t.guild_id=? AND t.created_at<=? AND t.status='sent' AND t.channel_id!='legacy' GROUP BY t.request_id""",
                     g,
                     now - cfg["history_days"] * 86400,
                 ):
@@ -211,7 +213,7 @@ class Worker:
                 ):
                     self.queue_embedding(g, k, v)
                 for (aid,) in r.rows(
-                    "SELECT id FROM attachments WHERE guild_id=? AND relative_path IS NOT NULL AND coalesce(description,'')=''",
+                    "SELECT id FROM attachments WHERE guild_id=? AND relative_path IS NOT NULL AND message_id IN (SELECT id FROM messages WHERE guild_id=attachments.guild_id AND channel_id!='legacy') AND coalesce(description,'')=''",
                     g,
                 ):
                     self._queue(g, None, "vision", [aid], r.now())
@@ -283,7 +285,7 @@ class Worker:
                 )
         else:
             rows = r.rows(
-                "SELECT relative_path,mime FROM attachments WHERE guild_id=? AND id=? AND relative_path IS NOT NULL",
+                "SELECT relative_path,mime FROM attachments WHERE guild_id=? AND id=? AND relative_path IS NOT NULL AND message_id IN (SELECT id FROM messages WHERE guild_id=attachments.guild_id AND channel_id!='legacy')",
                 g,
                 key,
             )
@@ -307,7 +309,7 @@ class Worker:
         r = self.repo
         g, rid = job["guild_id"], job["id"]
         query = """SELECT m.id,m.channel_id,m.role,m.user_id,m.text FROM messages m JOIN turns t USING(guild_id,request_id)
-            JOIN json_each(?) j ON j.value=m.id WHERE m.guild_id=? AND t.status='sent' AND m.processed=0 ORDER BY j.key"""
+            JOIN json_each(?) j ON j.value=m.id WHERE m.guild_id=? AND t.status='sent' AND t.channel_id!='legacy' AND m.processed=0 ORDER BY j.key"""
         rows = r.rows(query, job["source_ids_json"], g)
         if len(rows) != len(sources) or len({x["channel_id"] for x in rows}) != 1:
             return
