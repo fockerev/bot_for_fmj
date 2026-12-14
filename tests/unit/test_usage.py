@@ -50,3 +50,20 @@ async def test_notification_isolation(tmp_path):
     )
     assert db.scalar("select count(*) from alerts where sent_at is null") == 1
     db.db.close()
+
+
+def test_restore_threshold_alerts_after_crash(tmp_path):
+    from bot.modules.usage_service import Usage
+
+    config = AppConfig.load("bot/setting.yaml")
+    config.options["usage"].update(global_limit_usd=0.0001, guild_limit_usd=0.0001)
+    db = repository.Repository(tmp_path)
+    Usage(db, config).reserve("1", "request", "chat", "model", 90)
+    db.db.close()
+    db = repository.Repository(tmp_path)
+    svc = Usage(db, config)
+    svc.restore_alerts()
+    svc.restore_alerts()
+    assert svc.spent("1") == 90
+    assert db.scalar("select count(*) from alerts") == 4
+    db.db.close()

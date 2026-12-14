@@ -172,3 +172,19 @@ async def test_automatic_web_is_bounded_and_does_not_forward_recall(
     assert calls.count(True) == 1 and calls.count(False) <= 5
     assert "Function invocation" not in answer
     repo.db.close()
+
+
+async def test_deny_unpriced_before_transport(tmp_path, monkeypatch):
+    from bot.modules.gateway import Gateway
+
+    monkeypatch.setenv("OPENAI_API_KEY", "offline")
+    repo = Repository(tmp_path)
+    cfg = AppConfig.load("bot/setting.yaml")
+    gateway = Gateway(
+        Usage(repo, cfg),
+        lambda: httpx.MockTransport(lambda req: pytest.fail("unexpected API")),
+    )
+    with pytest.raises(PermissionError):
+        await gateway("1", "r", "relevance", "hello")
+    assert repo.scalar("select count(*) from token_usage") == 0
+    repo.db.close()

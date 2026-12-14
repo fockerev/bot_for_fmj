@@ -42,6 +42,11 @@ class DiscordBot(commands.Bot):
         if os.getenv("IMPORT_LEGACY") == "1":
             self.repo.import_legacy("/legacy")
         self.usage = Usage(self.repo, app_config)
+        self.usage.restore_alerts()
+        if not app_config.prices or not self.usage.limit("global"):
+            app_logger.warning(
+                "Paid API calls disabled: configure prices and monthly limits"
+            )
         ai = Gateway(self.usage)
         self.memory = MemoryService(self.repo, app_config, ai)
         self.conversation = ConversationService(self.repo, app_config, self.memory, ai)

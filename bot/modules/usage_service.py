@@ -90,16 +90,27 @@ class Usage:
                 logging.getLogger("bot_for_fmj").warning(
                     "Usage exceeded reservation", extra={"guild_id": g}
                 )
-            for scope in ("global", g):
-                used = self.spent(scope, month, False)
-                for threshold in self.config.options["usage"]["thresholds"]:
-                    if used * 100 >= threshold * (self.limit(scope) or 0):
-                        self.db.run(
-                            "INSERT OR IGNORE INTO alerts VALUES(?,?,?,NULL)",
-                            scope,
-                            month,
-                            threshold,
-                        )
+            self.record_thresholds(g, month)
+
+    def restore_alerts(self):
+        with self.db.tx():
+            for g, month in self.db.rows(
+                "select distinct guild_id, month from token_usage where status='unknown' and month=?",
+                self.month(),
+            ):
+                self.record_thresholds(g, month)
+
+    def record_thresholds(self, g, month):
+        for scope in ("global", g):
+            used = self.spent(scope, month, False)
+            for threshold in self.config.options["usage"]["thresholds"]:
+                if used * 100 >= threshold * (self.limit(scope) or 0):
+                    self.db.run(
+                        "INSERT OR IGNORE INTO alerts VALUES(?,?,?,NULL)",
+                        scope,
+                        month,
+                        threshold,
+                    )
 
     async def notify(self, bot):
         for g, month, threshold, _ in self.db.rows(
