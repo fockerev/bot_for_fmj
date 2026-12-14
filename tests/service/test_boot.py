@@ -137,6 +137,7 @@ async def test_fake_no_network(monkeypatch, tmp_path):
 
     monkeypatch.syspath_prepend(str(__import__("pathlib").Path("bot").resolve()))
     from modules import media
+
     from bot.tools import chat_cli
 
     monkeypatch.setenv("CLI_DATA_DIR", str(tmp_path))
