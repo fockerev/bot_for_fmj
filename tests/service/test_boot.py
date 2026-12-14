@@ -85,3 +85,33 @@ asyncio.run(check())
         text=True,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_cli_isolated(tmp_path):
+    import subprocess, sys, os
+
+    env = {**os.environ, "CLI_DATA_DIR": str(tmp_path)}
+
+    def run(*args):
+        return subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "tools.chat_cli",
+                "--guild-id",
+                "1",
+                "--fake-agent",
+                *args,
+            ],
+            env=env,
+            cwd="bot",
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+    assert "fake response" in run("--text", "offline")
+    assert (tmp_path / "bot.db").exists()
+    assert "offline" in run("--show-history")
+    run("--reset-history")
+    assert "offline" not in run("--show-history")

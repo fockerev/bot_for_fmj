@@ -9,13 +9,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from modules.agent_service import AgentConfigurationError, AgentExecutionError, FakeAgentService, MicrosoftAgentService
-from modules.chat_models import ChatRequest
-from modules.chat_service import ChatService
-from modules.config import AppConfig, ConfigError
-from modules.guild_config import GuildConfigManager
-from modules.logging_service import setup_logging
-from modules.session_store import SessionStore
+import os
+from modules.agent_service import FakeAgentService
+from modules.config import AppConfig
+from modules.conversation_service import ConversationService
+from modules.repository import Repository, uid
+from modules.memory_service import MemoryService
+from modules.usage_service import Usage
+from modules.gateway import Gateway
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -30,51 +31,51 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def run(args) -> int:
+class Offline:
+    async def chat(self, g, r, messages, *args):
+        result = await FakeAgentService().generate(messages, None)
+        return result.text, []
+
+    async def __call__(self, *args):
+        raise PermissionError
+
+
+async def run(args):
     config = AppConfig.load(BASE_DIR / "setting.yaml")
-    logger = setup_logging(config.logging)
-    guild_config_manager = GuildConfigManager(config, BASE_DIR / "data", logger)
-    session_store = SessionStore(BASE_DIR / "data" / "sessions", config.bot.history_size, logger)
-
-    if args.reset_history:
-        session_store.reset_session(args.guild_id)
-        print("history reset")
-        return 0
-
-    effective = guild_config_manager.get_effective_config(args.guild_id)
-    if args.show_history:
-        session = session_store.get_session(args.guild_id, effective.system_prompt)
-        for message in session.messages:
-            print(f"{message.role}: {message.text_preview(200)}")
-        return 0
-
-    if not args.text and not args.image_url:
-        print("--text or --image-url is required", file=sys.stderr)
-        return 1
-
-    agent_service = FakeAgentService() if args.fake_agent else MicrosoftAgentService()
-    chat_service = ChatService(config, guild_config_manager, session_store, agent_service, logger)
+    db = Repository(os.getenv("CLI_DATA_DIR") or BASE_DIR / "cli-data")
     try:
-        response = await chat_service.handle_chat(
-            ChatRequest(
-                guild_id=args.guild_id,
-                user_id=args.user_id,
-                text=args.text,
-                image_urls=args.image_url,
-            )
-        )
-    except (AgentConfigurationError, ConfigError) as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
-    except AgentExecutionError as exc:
-        print(str(exc), file=sys.stderr)
-        return 2
-    except Exception as exc:
-        print(str(exc), file=sys.stderr)
-        return 3
+        g, c = str(args.guild_id), "cli"
+        db.ensure(g, c, "cli")
+        ai = Offline() if args.fake_agent else Gateway(Usage(db, config))
+        memory = MemoryService(db, config, ai)
+        svc = ConversationService(db, config, memory, ai)
+        if args.reset_history:
+            memory.reset_history(g, c)
+            print("history reset")
+        elif args.show_history:
+            for row in svc.history(g, c, 100):
+                print(row["role"], row["text"])
+        elif args.text or args.image_url:
 
-    print(response.text)
-    return 0
+            async def send(answer):
+                print(answer)
+                return []
+
+            text = " ".join([args.text, *args.image_url]).strip()
+            if args.fake_agent:
+                # No outbound URL requests in offline mode
+                text = text.replace("https://", "offline:").replace(
+                    "http://", "offline:"
+                )
+            await svc.ask(g, c, str(args.user_id), uid(), "CLI", text, send, kind="cli")
+        else:
+            return 1
+        return 0
+    except Exception as exc:
+        print(type(exc).__name__, file=sys.stderr)
+        return 2
+    finally:
+        db.db.close()
 
 
 def main(argv=None) -> int:
