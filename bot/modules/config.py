@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .options import Options
 
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -55,11 +56,15 @@ class MCPConfig:
 
 
 @dataclass
-class AppConfig:
+class AppConfig(Options):
     agent: AgentConfig
     bot: BotConfig
     logging: LoggingConfig
     mcp: MCPConfig
+    options: dict = field(default_factory=dict)
+    explicit: set = field(default_factory=set)
+    prices: dict = field(default_factory=dict)
+    price_version: str = "local"
 
     @classmethod
     def load(cls, path: Path | str) -> "AppConfig":
@@ -99,7 +104,7 @@ class AppConfig:
                     file=str(logging_data.get("file", "logs/bot.log")),
                 ),
                 mcp=_mcp_config(mcp_data),
-            )
+            ).configure(data)
         except KeyError as exc:
             raise ConfigError(f"required config key missing: {exc}") from exc
         except (TypeError, ValueError) as exc:
