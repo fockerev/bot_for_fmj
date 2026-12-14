@@ -27,6 +27,8 @@ async def test_t13_maf_billing(tmp_path, monkeypatch):
 
     def respond(req):
         data = json.loads(req.content)
+        if "max_tool_calls" in data:
+            assert data.get("tool_choice") == "required"
         assert req.url.path.endswith("responses") and data["max_output_tokens"] == 1600
         if req.url.path.endswith("responses"):
             return httpx.Response(
@@ -37,6 +39,11 @@ async def test_t13_maf_billing(tmp_path, monkeypatch):
                     "model": "gpt-4.1",
                     "status": "completed",
                     "output": [
+                        {
+                            "type": "web_search_call",
+                            "id": "ws_1",
+                            "status": "completed",
+                        },
                         {
                             "type": "message",
                             "content": [
@@ -53,7 +60,7 @@ async def test_t13_maf_billing(tmp_path, monkeypatch):
                                     ],
                                 }
                             ],
-                        }
+                        },
                     ],
                     "usage": {"input_tokens": 10, "output_tokens": 2},
                 },

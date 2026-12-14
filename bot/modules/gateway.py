@@ -117,6 +117,8 @@ class Gateway:
                         model=model,
                         tools=[{"type": "web_search"}],
                         max_tool_calls=1,
+                        tool_choice="required",
+                        store=False,
                         max_output_tokens=self.config.agent.max_tokens,
                     )
                     urls = [
@@ -128,6 +130,11 @@ class Gateway:
                         if a.type == "url_citation"
                         and urlsplit(a.url).scheme in ("http", "https")
                     ]
+                    if not urls or not any(
+                        m.type == "web_search_call" and m.status == "completed"
+                        for m in result.output
+                    ):
+                        raise ValueError("No confirmed search result")
                     return result.output_text, urls
                 if purpose == "vision":
                     text = [
@@ -180,6 +187,10 @@ class Gateway:
         cache = {}
 
         async def search(query, kind):
+            if not query.strip() or any(
+                term.casefold() not in text.casefold() for term in query.split()
+            ):
+                return "今回の入力の検索語のみ指定できます"
             key = (kind, " ".join(query.casefold().split()))
             if key in cache:
                 return cache[key]
@@ -248,8 +259,16 @@ class Gateway:
         if self.config.mcp.enabled:
             tools.append(x_search)
         async with self.client(g, r, "chat") as client:
-            runner = OpenAIChatClient(model=model, async_client=client)
-            options = {"max_tokens": cfg.max_tokens}
+            runner = OpenAIChatClient(
+                model=model,
+                async_client=client,
+                function_invocation_configuration={
+                    "max_function_calls": 4 - len(used),
+                    "max_iterations": 5,
+                    "allow_concurrent_invocation": False,
+                },
+            )
+            options = {"max_tokens": cfg.max_tokens, "store": False}
             if self.config.prices.get(model, {}).get("temperature", True):
                 options["temperature"] = cfg.temperature
             agent = runner.as_agent(
