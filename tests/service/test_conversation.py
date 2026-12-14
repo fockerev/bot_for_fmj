@@ -65,7 +65,7 @@ async def test_t04_t06(tmp_path):
     with pytest.raises(RuntimeError):
         await svc.ask("1", "1", "1", "14", "user", "failed", fail)
     await ask(15)
-    assert not svc.allowed("1","1","14",clock[0])
+    assert not svc.allowed("1", "1", "14", clock[0])
     assert "failed" not in str(model.calls[-1])
     db.db.close()
 
@@ -78,4 +78,26 @@ async def test_purge_excludes_deleted_channels(tmp_path):
     db.run("update guilds set purged_at=1000")
     svc = ConversationService(db, None, None, None)
     assert not svc.allowed("1", "42", "55", 900)
+    db.db.close()
+
+
+async def test_forgotten_input_is_not_reprocessed(tmp_path):
+    from bot.modules.conversation_service import ConversationService
+
+    cfg = AppConfig.load("bot/setting.yaml")
+    db = Repository(tmp_path)
+    model = Model()
+    memory = MemoryService(db, cfg, model)
+    svc = ConversationService(db, cfg, memory, model)
+
+    async def send(text):
+        return ["97"]
+
+    args = ("1", "2", "3", "96", "user", "forgotten", send)
+    await svc.ask(*args)
+    mid = db.scalar("select id from messages where role='user'")
+    memory.forget("1", [memory.save("1", "2", "3", "forgotten", [mid])])
+    await svc.ask(*args)
+    assert len(model.calls) == 1
+    assert not db.scalar("select count(*) from turns")
     db.db.close()

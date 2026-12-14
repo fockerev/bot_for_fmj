@@ -167,7 +167,11 @@ class ConversationService:
         k = (g, c)
         if not direct and not self.eligible(g, c, u):
             return
-        if db.scalar("select 1 from turns where guild_id=? and request_id=?", g, r):
+        if db.scalar(
+            "select 1 from turns where guild_id=? and request_id=?", g, r
+        ) or db.scalar(
+            "select 1 from excluded_posts where guild_id=? and discord_id=?", g, r
+        ):
             return
         if text == "会話終了" and k in self.active and self.active[k][0] == u:
             self.active.pop(k)
