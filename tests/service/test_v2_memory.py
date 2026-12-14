@@ -358,3 +358,21 @@ async def test_conflicting_auto_memory_prompts_for_correction(service):
     assert service.repo.scalar("select conflict_id from memory_conflicts") == key
     service.correct("1", "2", "3", key, "tea")
     assert not service.repo.scalar("select count(*) from memory_conflicts")
+
+
+async def test_failed_turn_expires_without_summarizing_or_retrying_image(service):
+    db = service.repo
+    mid = turn(service)
+    db.run("UPDATE turns SET status='failed'")
+    db.image("1", mid, b"x", "image/png", None, db.now())
+    db.run(
+        "INSERT INTO turns VALUES('1','missing','2','failed',?,NULL,NULL,NULL)",
+        db.now(),
+    )
+    service.clock[0] += 600
+    await service.run_due()
+    assert not db.scalar("select count(*) from background_jobs where kind='vision'")
+    service.clock[0] += 90 * 86400
+    service.cleanup()
+    assert db.scalar("select count(*) from turns") == 0
+    assert not db.scalar("select count(*) from summaries")

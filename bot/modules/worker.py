@@ -115,6 +115,18 @@ class Worker:
             except (OSError, ValueError):
                 self._retry(job)
 
+    def _pending_images(self, g):
+        return self.repo.rows(
+            """
+            SELECT a.id FROM attachments a
+            JOIN messages m ON m.guild_id=a.guild_id AND m.id=a.message_id
+            JOIN turns t ON t.guild_id=m.guild_id AND t.request_id=m.request_id
+            WHERE a.guild_id=? AND a.relative_path IS NOT NULL
+              AND coalesce(a.description,'')='' AND t.status='sent'
+              AND t.channel_id!='legacy'""",
+            g,
+        )
+
     def cleanup(self):
         r = self.repo
         now = r.now()
@@ -134,8 +146,16 @@ class Worker:
                             g,
                             aid,
                         )
-                    elif not desc:
-                        self._queue(g, None, "vision", [aid], now)
+                # Failed turns never enter extraction and need no summary.
+                failed = [
+                    row[0]
+                    for row in r.rows(
+                        "SELECT request_id FROM turns WHERE guild_id=? AND status='failed' AND channel_id!='legacy' AND created_at<=?",
+                        g,
+                        now - cfg["history_days"] * 86400,
+                    )
+                ]
+                self._drop_turns(g, failed, forget=True)
                 expired = []
                 for req, c, processed in r.rows(
                     """SELECT t.request_id,t.channel_id,min(m.processed) FROM turns t JOIN messages m
@@ -212,10 +232,7 @@ class Worker:
                     model,
                 ):
                     self.queue_embedding(g, k, v)
-                for (aid,) in r.rows(
-                    "SELECT id FROM attachments WHERE guild_id=? AND relative_path IS NOT NULL AND message_id IN (SELECT id FROM messages WHERE guild_id=attachments.guild_id AND channel_id!='legacy') AND coalesce(description,'')=''",
-                    g,
-                ):
+                for (aid,) in self._pending_images(g):
                     self._queue(g, None, "vision", [aid], r.now())
 
     async def run_due(self):
@@ -285,7 +302,7 @@ class Worker:
                 )
         else:
             rows = r.rows(
-                "SELECT relative_path,mime FROM attachments WHERE guild_id=? AND id=? AND relative_path IS NOT NULL AND message_id IN (SELECT id FROM messages WHERE guild_id=attachments.guild_id AND channel_id!='legacy')",
+                "SELECT relative_path,mime FROM attachments WHERE guild_id=? AND id=? AND relative_path IS NOT NULL AND message_id IN (SELECT m.id FROM messages m JOIN turns t USING(guild_id,request_id) WHERE m.guild_id=attachments.guild_id AND t.status='sent' AND m.channel_id!='legacy')",
                 g,
                 key,
             )
