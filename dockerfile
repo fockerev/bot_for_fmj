@@ -10,6 +10,6 @@ RUN if [ "$INSTALL_NODE" = "true" ]; then \
         && rm -rf /var/lib/apt/lists/*; \
     fi
 
-RUN pip install -r requirements.txt
+RUN --mount=type=secret,id=pip_ca if [ -f /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi; pip install --no-cache-dir -r requirements.txt
 
 CMD ["python3", "./main.py"]

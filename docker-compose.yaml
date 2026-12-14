@@ -7,6 +7,9 @@ services:
       args:
         INSTALL_NODE: ${INSTALL_NODE:-false}
     environment:
+      MONITOR_OWNER_HASH: ${MONITOR_OWNER_HASH:-}
+      MONITOR_OPERATOR_HASH: ${MONITOR_OPERATOR_HASH:-}
+      IMPORT_LEGACY: ${IMPORT_LEGACY:-0}
       TZ: ${TZ:-Asia/Tokyo}
       BOT_PREFIX: ${BOT_PREFIX:-/}
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
@@ -16,6 +19,8 @@ services:
       X_CLIENT_SECRET: ${X_CLIENT_SECRET:-}
       X_BEARER_TOKEN: ${X_BEARER_TOKEN:-}
       X_REDIRECT_URI: ${X_REDIRECT_URI:-http://localhost:8080/callback}
+    ports:
+      - "127.0.0.1:${MONITOR_PORT:-8080}:${MONITOR_PORT:-8080}"
     volumes:
       - type: volume
         source: bot-data

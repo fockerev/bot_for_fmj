@@ -59,3 +59,29 @@ async def test_cog(tmp_path):
     m.reply.assert_awaited_once()
     assert bot.repo.scalar("select count(*) from turns where status='sent'") == 1
     bot.repo.db.close()
+
+
+def test_runtime_offline(tmp_path):
+    import subprocess, sys, os
+
+    env = {**os.environ, "BOT_DATA_DIR": str(tmp_path)}
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+from main import *
+async def check():
+ cfg=AppConfig.load('setting.yaml')
+ async with DiscordBot(cfg,setup_logging(cfg.logging),[],'!') as bot:
+    await bot.setup_hook()
+    assert bot.repo.path.exists() and len(bot.tree.get_commands())==21
+asyncio.run(check())
+""",
+        ],
+        env=env,
+        cwd="bot",
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
