@@ -113,7 +113,13 @@ class Usage:
                 target = bot.get_channel(int(channel))
                 if not target or str(target.guild.id) != g:
                     continue
-                await target.send(text)
+                try:
+                    await target.send(text)
+                except Exception:
+                    logging.getLogger("bot_for_fmj").warning(
+                        "Budget notification failed", extra={"guild_id": g}
+                    )
+                    continue
             else:
                 logging.getLogger("bot_for_fmj").warning("%s: %s", g, text)
             self.db.run(

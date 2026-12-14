@@ -27,3 +27,26 @@ def test_t18_t19(tmp_path):
     clock[0] += 32 * 86400
     assert svc.spent("1") == 0
     db.db.close()
+
+
+async def test_notification_isolation(tmp_path):
+    from types import SimpleNamespace
+    from bot.modules.usage_service import Usage
+    from unittest.mock import AsyncMock
+
+    db = repository.Repository(tmp_path)
+    config = AppConfig.load("bot/setting.yaml")
+    config.options["usage"]["notification_channel_id"] = "3"
+    usage = Usage(db, config)
+    db.run(
+        "insert into alerts values ('1','2026-01',50,null),('global','2026-01',50,null)"
+    )
+    await usage.notify(
+        SimpleNamespace(
+            get_channel=lambda _: SimpleNamespace(
+                guild=SimpleNamespace(id=1), send=AsyncMock(side_effect=RuntimeError)
+            )
+        )
+    )
+    assert db.scalar("select count(*) from alerts where sent_at is null") == 1
+    db.db.close()
