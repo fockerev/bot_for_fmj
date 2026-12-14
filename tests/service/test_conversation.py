@@ -63,6 +63,7 @@ async def test_t04_t06(tmp_path):
     with pytest.raises(RuntimeError):
         await svc.ask("1", "1", "1", "14", "user", "failed", fail)
     await ask(15)
+    assert not svc.allowed("1","1","14",clock[0])
     assert "failed" not in str(model.calls[-1])
     db.db.close()
 

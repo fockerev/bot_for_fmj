@@ -47,12 +47,17 @@ class DiscordBot(commands.Bot):
         self.conversation = ConversationService(self.repo, app_config, self.memory, ai)
 
     def refresh_public(self):
+        old = self.memory.public
         self.memory.public = {
             (str(guild.id), str(channel.id))
             for guild in self.guilds
             for channel in guild.text_channels
             if channel.permissions_for(guild.default_role).view_channel
         }
+
+        for g in {g for g, c in old - self.memory.public}:
+            self.repo.bump(g)
+            self.conversation.reset(g)
 
     async def on_guild_channel_update(self, *args):
         self.refresh_public()

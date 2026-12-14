@@ -42,7 +42,9 @@ class ConversationService:
             c,
         )
         return int(ts) > (cutoff or 0) and not self.db.scalar(
-            "select 1 from excluded_posts where guild_id=? and discord_id=?", g, post
+            "select 1 from excluded_posts where guild_id=?1 and discord_id=?2 union all select 1 from turns where guild_id=?1 and request_id=?2 and status!='sent'",
+            g,
+            post,
         )
 
     def history(self, g, c, n):
@@ -102,9 +104,7 @@ class ConversationService:
         prefix = f"時刻(Unix秒) {db.now()} 話者 {identity} {name}"
         if reference:
             prefix += f" 返信先: {reference[1]}"
-        current = msg(
-            "user", f"{identity} {name}: {text or '添付画像について説明して'}"
-        )
+        current = msg("user", text or "添付画像について説明して")
         budget = opt["models"]["chat"]
         limit = (
             self.config.prices.get(budget, {}).get("max_input", 128000)
