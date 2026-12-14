@@ -166,3 +166,26 @@ async def test_forgotten_command_is_not_replayed(tmp_path):
     await save()
     assert not bot.repo.scalar("select count(*) from memories")
     bot.repo.db.close()
+
+
+@pytest.mark.asyncio
+async def test_uncached_reply_checks_fetched_post():
+    from unittest.mock import Mock
+
+    import discord
+
+    origin = Mock(spec=discord.Message, id=42)
+    origin.created_at.timestamp.return_value = 123
+    channel = SimpleNamespace(id=1, fetch_message=AsyncMock(return_value=origin))
+    message = SimpleNamespace(
+        channel=channel,
+        reference=SimpleNamespace(channel_id=1, message_id=42, resolved=None),
+        created_at=Mock(),
+    )
+    bot = Mock()
+    cog = ChatCog(bot)
+    assert await cog.reference(message, "5", "1") is origin
+    channel.fetch_message.assert_awaited_once_with(42)
+    bot.conversation.allowed.assert_called_once_with("5", "1", "42", 123)
+    bot.conversation.allowed.return_value = False
+    assert await cog.reference(message, "5", "1") is None

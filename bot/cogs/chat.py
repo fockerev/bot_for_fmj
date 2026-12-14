@@ -80,10 +80,6 @@ class ChatCog(commands.Cog):
         origin = ref.resolved
         if not origin:
             try:
-                revision = self.bot.repo.revision(g)
-                received = getattr(m, "created_at", None)
-                if received and not self.svc.allowed(g, c, r, received.timestamp()):
-                    return
                 origin = await m.channel.fetch_message(ref.message_id)
             except discord.HTTPException:
                 return None

@@ -65,8 +65,10 @@ def test_reject_empty_mapping_for_boolean(tmp_path):
     ],
 )
 def test_invalid_operator_config_rejected(tmp_path, invalid):
-    import yaml
     from pathlib import Path
+
+    import yaml
+
     from bot.modules.config import ConfigError
 
     data = yaml.safe_load(Path("bot/setting.yaml").read_text())
