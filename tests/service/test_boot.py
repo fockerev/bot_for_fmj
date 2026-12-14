@@ -124,3 +124,17 @@ def test_cli_isolated(tmp_path):
     assert "offline" in run("--show-history")
     run("--reset-history")
     assert "offline" not in run("--show-history")
+
+
+async def test_fake_no_network(monkeypatch, tmp_path):
+    from bot.tools import chat_cli
+    from modules import media
+
+    monkeypatch.setenv("CLI_DATA_DIR", str(tmp_path))
+    fetch = AsyncMock(side_effect=ValueError)
+    monkeypatch.setattr(media, "_fetch", fetch)
+    args = chat_cli.build_parser().parse_args(
+        ["--guild-id", "1", "--fake-agent", "--text", "HTTPS://example.org"]
+    )
+    assert await chat_cli.run(args) == 0
+    fetch.assert_not_called()

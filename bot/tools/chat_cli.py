@@ -63,10 +63,7 @@ async def run(args):
 
             text = " ".join([args.text, *args.image_url]).strip()
             if args.fake_agent:
-                # No outbound URL requests in offline mode
-                text = text.replace("https://", "offline:").replace(
-                    "http://", "offline:"
-                )
+                config.options["tools"]["url_reader"] = False
             await svc.ask(g, c, str(args.user_id), uid(), "CLI", text, send, kind="cli")
         else:
             return 1
