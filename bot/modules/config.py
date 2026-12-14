@@ -1,11 +1,12 @@
 from __future__ import annotations
-from .options import Options
 
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from .options import Options
 
 
 class ConfigError(Exception):

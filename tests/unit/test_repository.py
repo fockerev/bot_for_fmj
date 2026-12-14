@@ -1,5 +1,7 @@
 import json
+
 import pytest
+
 from bot.modules.repository import Repository
 
 

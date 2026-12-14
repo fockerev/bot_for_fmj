@@ -377,7 +377,7 @@ JSON配列のみを返す。各要素はsource_ids（同一人物のuser行のid
                 ):
                     continue
                 if expiry is not None and (
-                    type(expiry) != int or not r.now() < expiry < 2**63
+                    type(expiry) is not int or not r.now() < expiry < 2**63
                 ):
                     continue
                 if item.get("conflict_id"):

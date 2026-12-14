@@ -1,8 +1,9 @@
+import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
-import logging
-from .repository import uid
+
 from .options import micros
+from .repository import uid
 
 
 class Usage:
@@ -50,7 +51,7 @@ class Usage:
         return "\n".join(lines)
 
     def reserve(self, g, r, purpose, model, amount):
-        if type(amount) != int or amount <= 0:
+        if type(amount) is not int or amount <= 0:
             raise PermissionError("quote")
         call = uid()
         with self.db.tx():
@@ -80,7 +81,7 @@ class Usage:
                 actual,
                 inputs,
                 outputs,
-                "settled" if actual != None else "unknown",
+                "settled" if actual is not None else "unknown",
                 call,
             ).fetchone()
             if not row:

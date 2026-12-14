@@ -1,8 +1,10 @@
+from importlib.util import find_spec
+
 import pytest
-from bot.modules.repository import Repository
+
 from bot.modules.config import AppConfig
 from bot.modules.memory_service import MemoryService
-from importlib.util import find_spec
+from bot.modules.repository import Repository
 
 
 class Model:

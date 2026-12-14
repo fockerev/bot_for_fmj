@@ -1,22 +1,24 @@
 from __future__ import annotations
 
+# ruff: noqa: E402
 import argparse
 import asyncio
+import os
 import sys
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-if str(BASE_DIR) not in sys.path:
-    sys.path.insert(0, str(BASE_DIR))
+if __package__ in ("", None):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import os
 from modules.agent_service import FakeAgentService
 from modules.config import AppConfig
 from modules.conversation_service import ConversationService
-from modules.repository import Repository, uid
-from modules.memory_service import MemoryService
-from modules.usage_service import Usage
 from modules.gateway import Gateway
+from modules.memory_service import MemoryService
+from modules.repository import Repository, uid
+from modules.usage_service import Usage
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 def build_parser() -> argparse.ArgumentParser:

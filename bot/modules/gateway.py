@@ -1,13 +1,17 @@
 """Account for each physical completion, including MAF function-call loops."""
 
-import json, os, re
+import json
+import os
+import re
 from dataclasses import asdict
 from urllib.parse import urlsplit
+
 import httpx
-from openai import AsyncOpenAI
 from agent_framework import tool
 from agent_framework.openai import OpenAIChatClient
-from .agent_service import MicrosoftAgentService, AgentSettings, MCPServerSettings
+from openai import AsyncOpenAI
+
+from .agent_service import AgentSettings, MCPServerSettings, MicrosoftAgentService
 from .chat_models import ChatContentPart, ChatMessage
 
 
@@ -37,10 +41,10 @@ class Meter(httpx.AsyncBaseTransport):
         if (
             self.purpose not in price.get("purposes", [])
             or any(
-                type(price.get(k)) != int or price[k] < 0
+                type(price.get(k)) is not int or price[k] < 0
                 for k in ("input", "output", "max_input")
             )
-            or type(search) != int
+            or type(search) is not int
             or search < 0
             or not price["max_input"]
         ):
@@ -76,7 +80,7 @@ class Meter(httpx.AsyncBaseTransport):
                     "completion_tokens", 0 if self.purpose == "embedding" else None
                 ),
             )
-            if type(i) == int and type(o) == int:
+            if type(i) is int and type(o) is int:
                 self.usage.settle(call, quote(i, o), i, o)
             return response
         finally:

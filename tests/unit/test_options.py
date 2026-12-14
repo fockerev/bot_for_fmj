@@ -1,6 +1,9 @@
+import json
+
+import pytest
+
 from bot.modules.config import AppConfig
 from bot.modules.repository import Repository
-import pytest, json
 
 
 def test_t11_t12(tmp_path):

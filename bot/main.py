@@ -6,16 +6,14 @@ from pathlib import Path
 
 import discord
 from discord.ext import commands
-
 from modules.config import AppConfig
+from modules.conversation_service import ConversationService
+from modules.gateway import Gateway
+from modules.logging_service import setup_logging
+from modules.memory_service import MemoryService
 from modules.repository import Repository
 from modules.usage_service import Usage
-from modules.gateway import Gateway
-from modules.memory_service import MemoryService
-from modules.conversation_service import ConversationService
 from monitor import run_monitor
-from modules.logging_service import setup_logging
-
 
 BASE_DIR = Path(__file__).resolve().parent
 

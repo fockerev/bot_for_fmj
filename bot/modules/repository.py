@@ -1,11 +1,17 @@
 """Single event-loop writer. Never await inside a transaction."""
 
-import base64, hashlib, json, sqlite3, time, uuid
-from pathlib import Path
+import base64
+import hashlib
+import json
+import sqlite3
+import time
+import uuid
 from contextlib import contextmanager
 from datetime import datetime
-from .guild_config import GuildSpecificConfig
+from pathlib import Path
+
 from .chat_models import ChatMessage
+from .guild_config import GuildSpecificConfig
 
 
 def uid():
@@ -172,7 +178,7 @@ class Repository:
                 )
                 for g in ids:
                     if not g.isdecimal() or (
-                        g not in seen and self.revision(g) != None
+                        g not in seen and self.revision(g) is not None
                     ):
                         raise ValueError("Guild conflict")
                     seen.add(g)

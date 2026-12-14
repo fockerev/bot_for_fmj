@@ -2,6 +2,7 @@ import json
 from copy import deepcopy
 from decimal import Decimal
 from pathlib import Path
+
 import yaml
 
 DEFAULTS = yaml.safe_load(Path(__file__).with_name("defaults.yaml").read_text())
@@ -85,9 +86,9 @@ class Options:
             raise ValueError("Missing option")
         for key, val in items(opt):
             expected = default.get(key)
-            if type(expected) in (int, bool) and type(val) != type(expected):
+            if type(expected) in (int, bool) and type(val) is not type(expected):
                 raise ValueError(key)
-            if type(expected) == int and val < (
+            if type(expected) is int and val < (
                 0 if key == "conversation.channel_history_limit" else 1
             ):
                 raise ValueError(key)
@@ -114,5 +115,5 @@ class Options:
                 raise ValueError(key)
         for scope in ["guild", "global"]:
             micros(opt["usage"][scope + "_limit_usd"])
-        if not all(type(x) == int and 0 < x <= 100 for x in opt["usage"]["thresholds"]):
+        if not all(type(x) is int and 0 < x <= 100 for x in opt["usage"]["thresholds"]):
             raise ValueError("thresholds")

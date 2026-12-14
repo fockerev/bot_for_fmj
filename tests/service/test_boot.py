@@ -1,12 +1,15 @@
+import contextlib
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+
 import pytest
+
 from bot.cogs.chat import ChatCog
 from bot.modules.config import AppConfig
-from bot.modules.repository import Repository
 from bot.modules.conversation_service import ConversationService
 from bot.modules.memory_service import MemoryService
-import logging, contextlib
+from bot.modules.repository import Repository
 
 
 @pytest.mark.asyncio
@@ -67,7 +70,9 @@ async def test_cog(tmp_path):
 
 
 def test_runtime_offline(tmp_path):
-    import subprocess, sys, os
+    import os
+    import subprocess
+    import sys
 
     env = {**os.environ, "BOT_DATA_DIR": str(tmp_path)}
     result = subprocess.run(
@@ -97,7 +102,9 @@ asyncio.run(check())
 
 
 def test_cli_isolated(tmp_path):
-    import subprocess, sys, os
+    import os
+    import subprocess
+    import sys
 
     env = {**os.environ, "CLI_DATA_DIR": str(tmp_path)}
 
@@ -127,8 +134,10 @@ def test_cli_isolated(tmp_path):
 
 
 async def test_fake_no_network(monkeypatch, tmp_path):
-    from bot.tools import chat_cli
+
+    monkeypatch.syspath_prepend(str(__import__("pathlib").Path("bot").resolve()))
     from modules import media
+    from bot.tools import chat_cli
 
     monkeypatch.setenv("CLI_DATA_DIR", str(tmp_path))
     fetch = AsyncMock(side_effect=ValueError)

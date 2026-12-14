@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 import aiohttp
 import pytest
 from PIL import Image
+
 from bot.modules.media import prepare
 
 BASE = "https://example.org"
@@ -148,6 +149,7 @@ async def test_T14_preserves_balanced_source(pages, source):
 
 async def test_T14_address_pinned_after_dns_change(pages, monkeypatch):
     from yarl import URL
+
     from bot.modules.media import _destination
 
     resolver = await _destination(URL(BASE))

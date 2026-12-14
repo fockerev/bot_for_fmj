@@ -1,4 +1,8 @@
-import pytest, httpx, json
+import json
+
+import httpx
+import pytest
+
 from bot.modules.config import AppConfig
 from bot.modules.repository import Repository
 from bot.modules.usage_service import Usage
@@ -86,7 +90,7 @@ async def test_t13_maf_billing(tmp_path, monkeypatch):
 
     svc = Usage(repo, cfg)
     ai = Gateway(svc, lambda: httpx.MockTransport(respond))
-    from bot.modules.chat_models import ChatMessage, ChatContentPart
+    from bot.modules.chat_models import ChatContentPart, ChatMessage
 
     answer, tools = await ai.chat(
         "1", "r", [ChatMessage("user", [ChatContentPart("text", "検索して weather")])]
@@ -103,8 +107,8 @@ async def test_t13_maf_billing(tmp_path, monkeypatch):
 async def test_automatic_web_is_bounded_and_does_not_forward_recall(
     tmp_path, monkeypatch
 ):
+    from bot.modules.chat_models import ChatContentPart, ChatMessage
     from bot.modules.gateway import Gateway
-    from bot.modules.chat_models import ChatMessage, ChatContentPart
 
     monkeypatch.setenv("OPENAI_API_KEY", "offline")
     cfg = AppConfig.load("bot/setting.yaml")

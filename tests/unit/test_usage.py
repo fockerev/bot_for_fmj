@@ -1,4 +1,5 @@
 import pytest
+
 from bot.modules import repository
 from bot.modules.config import AppConfig
 
@@ -31,8 +32,9 @@ def test_t18_t19(tmp_path):
 
 async def test_notification_isolation(tmp_path):
     from types import SimpleNamespace
-    from bot.modules.usage_service import Usage
     from unittest.mock import AsyncMock
+
+    from bot.modules.usage_service import Usage
 
     db = repository.Repository(tmp_path)
     config = AppConfig.load("bot/setting.yaml")
