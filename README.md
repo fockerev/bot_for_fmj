@@ -1,113 +1,79 @@
-# bot_for_fmj
+# bot_for_fmj v2
 
-Discord で動作する Python 製チャットボットです。Bot がメンションされたメッセージを受け取り、Microsoft Agent Framework 経由で OpenAI モデルを呼び出して応答します。
+Python 3.14、discord.py、Microsoft Agent Framework Core 1.27.0 と OpenAI を使う Discord Bot。Botへの直接メンションと返信に応答する。短期履歴はチャンネル・スレッド単位、長期記憶は本人とチャンネルの組み合わせ、または明示的に共有したサーバー内の情報に限定する。
 
-## 主な機能
+## 起動前に確認すること
 
-| 機能 | 内容 |
-| --- | --- |
-| メンション応答 | Discord 上で Bot がメンションされたメッセージへ返信 |
-| テキスト / 画像入力 | 本文、Discord 添付画像、本文中の HTTPS 画像 URL に対応 |
-| Guild 別履歴 | `bot/data/sessions/guild_<guild_id>.json` に会話履歴を保存 |
-| Guild 別設定 | `bot/data/guild_configs.json` にモデル設定や system prompt を保存 |
-| X MCP 連携 | X API MCP server を Agent tool として利用 |
-| Slash / hybrid command | 履歴表示、履歴削除、キャラクター設定、設定確認など |
-| ローカル CLI | Discord を起動せずチャット処理を確認可能 |
+1. 旧版を運用中なら**先に下記のデータ退避を行う**。旧コンテナを削除するとJSONが消える場合がある。
+2. Docker Compose v2とBuildKitを使用。初回だけ `cp .env.example .env` を実行し、DISCORD_BOT_TOKEN、OPENAI_API_KEY、GUILD_ID（複数ならカンマ区切り）を設定。Discord Developer Portalで利用する特権Intentsを有効化し、Botにチャンネル閲覧、履歴閲覧、投稿、スレッド投稿とアプリコマンドの権限を付与する。
+3. bot/setting.yaml のモデル・予算・価格表を設定する。Xを使わない場合は mcp.enabled を false にする。実行時のキーやパスワードをGitに入れない。
+4. `docker compose up -d --build` で起動し、`docker compose logs --tail=50 bot` で確認。共通設定はイメージ内に含まれるため変更後は再ビルドする。データは名前付きVolume bot-dataの /app/data に置く。1つのDBに対してBotは1プロセスに限定する。
 
-Discord 添付画像は取得時に画像データを会話履歴へ保存するため、添付 URL の有効期限後も参照できます（1画像20 MiBまで）。従来の履歴にある期限切れ・削除済み画像は、次の会話時に参照できない旨の説明文へ置き換えます。本文や応答の履歴は保持されますが、その画像を再び参照する場合は再添付が必要です。外部サイトの画像 URL は従来どおり URL のまま扱います。
+### 予算とモデルの指定
 
-## 動作環境
+**初期状態で有料API呼び出しは無効。** 下記は書式説明用の架空の値。setting.yaml の usage、prices を置換し、実際に使用する全モデル・用途の能力と価格を確認する。モデル名は既存のagent.modelと一致させる。用途別の models は [既定値](bot/modules/defaults.yaml) を参照。生成系は未指定ならchat、chatはagent.modelを継承する。
 
-- Docker / Docker Compose
-- Discord Bot token
-- OpenAI API key
-
-## ファイル構成
-
-```text
-.
-├── README.md
-├── bot
-│   ├── cogs
-│   │   └── chat.py
-│   ├── data
-│   │   ├── guild_configs.json
-│   │   └── sessions/
-│   ├── main.py
-│   ├── modules
-│   ├── tools
-│   │   └── chat_cli.py
-│   ├── requirements.txt
-│   └── setting.yaml
-├── docs
-│   ├── software_overall_design.md
-│   ├── module_detail_design.md
-│   └── test_plan.md
-├── docker-compose.yaml
-├── dockerfile
-└── tests
+```yaml
+price_version: example-only
+usage:
+  global_limit_usd: 30
+  guild_limit_usd: 10
+  notification_channel_id: null
+prices:
+  gpt-4.1:
+    purposes: [chat, vision, summarization, memory_extraction, relevance, web_search]
+    input: 2000000
+    output: 8000000
+    max_input: 1047576
+    search: 10000
+    temperature: true
+  text-embedding-3-small:
+    purposes: [embedding]
+    input: 20000
+    output: 0
+    max_input: 8192
 ```
 
-## セットアップ
+- input/output は100万トークン当たりのマイクロ米ドル、search はWeb検索1回のマイクロ米ドル。1ドルは100万マイクロ米ドル。temperature非対応モデルでは false にする。max_inputは予約用の最大入力トークン数で、画像・検索を含め過小設定しない。
+- 毎月1日JSTに新規集計。全体とGuildの両方で最大費用を予約できる場合だけ実行し、応答のusageで精算する。再起動・タイムアウト等で結果不明の場合は当月の予約額を保持する。設定上限が予約額を下回ると実際の短文が安価でも停止する。/usage で内訳を確認できる。これはOpenAIの概算で、税・割引・X等の外部料金は別途確認する。
+- 入力・画像・関連する会話は処理のため外部モデルへ送信される。検索やURL取得も外部通信を行う。運用前にメンバーに利用範囲を説明する。
 
-1. Discord Developer Portal で Bot の intents を許可する。
-2. `.env.example` を元に `.env` を作成し、環境変数を設定する。
+## 操作
 
-```bash
-cp .env.example .env
+- メンション、Botへの返信、/search で開始。/config_set continuation.enabled true で本人のみ120秒未満、最大5回の会話継続を有効化。「会話終了」で打ち切る。
+- 「覚えて 猫が好き」で本人の記憶を追加。/profile でIDを確認し「訂正 ID 新しい内容」で訂正。/memory_forget で削除を確認する。通常の会話は周辺履歴を一時参照し、Botとの対話を保存。20行または最終応答から10分経過で要約と記憶抽出を予約する。業務上の秘密を入力しない。
+- 本文は90日、画像実体は30日を標準とし、要約未完了なら原文の削除を延期。長期記憶・要約は残る。/history_reset は現在のチャンネルの履歴用。Discordの元投稿やバックアップの削除は別途必要。
+- 管理者と指定ロールは /chara、/config_set_model などを利用できる。/budget、/admin_role、/guild_purge は管理者のみ。詳細は [権限表](docs/v2/discord_commands.md)。
+
+## SSH経由の閲覧専用モニター
+
+既定は無効。利用時は monitor.enabled を true にし、別々の十分長いパスワードから以下を2回実行してArgon2idハッシュを作成する。ハッシュだけを .env の MONITOR_OWNER_HASH と MONITOR_OPERATOR_HASH にシングルクォートで囲んで設定し再ビルドする。
+
+```sh
+docker compose run --rm --no-deps bot python -c 'from getpass import getpass; from argon2 import PasswordHasher; print(PasswordHasher().hash(getpass()))'
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8080:127.0.0.1:8080 user@hostname
 ```
 
-3. `docker-compose.yaml` または実行環境に以下の環境変数を設定する。
+手元のブラウザで http://127.0.0.1:8080/ を開く。ownerは非公開チャンネルを含む全Guildの保存済み対話を閲覧可能。operatorは概要・設定・エラーのみ。ホスト管理者からDBを隠す機能はない。ポート変更時は .env の MONITOR_PORT とYAML・転送指定を合わせる。LANへの公開設定を追加しない。[モニター仕様](docs/v2/monitor_design.md)
 
-| key | 必須 | 値 |
-| --- | --- | --- |
-| `DISCORD_BOT_TOKEN` | yes | Discord Bot の token |
-| `OPENAI_API_KEY` | yes | OpenAI API key |
-| `GUILD_ID` | yes | 動作させる Guild ID。カンマ区切りで複数指定可能 |
-| `BOT_PREFIX` | no | prefix command 用。未指定時は `/` |
-| `TZ` | no | timezone。例: `Asia/Tokyo` |
-| `INSTALL_NODE` | no | OAuth xurl bridge を使う場合のみ `true`。token-only HTTP route では `false` のままでよい |
-| `X_CLIENT_ID` | MCP 使用時 | X app の OAuth 2.0 Client ID |
-| `X_CLIENT_SECRET` | MCP 使用時 | X app の OAuth 2.0 Client Secret |
-| `X_BEARER_TOKEN` | token-only MCP 使用時 | X app の App-only Bearer token |
-| `X_REDIRECT_URI` | MCP 使用時 | X app に登録した OAuth redirect URI。未指定時は `http://localhost:8080/callback` |
+## 旧JSONからの移行と保全
 
-4. コンテナを起動する。
+旧Composeプロジェクトのディレクトリで、他の操作より先に実行する。退避先は新しいディレクトリにする。
 
-```bash
-docker compose up -d
+```sh
+docker compose stop bot
+export LEGACY_DIR="$(mktemp -d)"
+docker cp "$(docker compose ps -aq bot)":/app/data/. "$LEGACY_DIR/"
 ```
 
-設定や依存関係を変更した場合は再ビルドする。
+退避内容を確認し別ストレージにも保管。新しい構成で次を実行する。
 
-```bash
-docker compose up --build -d
+```sh
+docker compose -f docker-compose.yaml -f compose.import.yaml up -d --build
+docker compose logs --tail=50 bot
 ```
 
-ログ確認:
-
-```bash
-docker compose logs -f bot
-```
-
-停止:
-
-```bash
-docker compose down
-```
-
-## アプリ設定
-
-アプリの既定設定は `bot/setting.yaml` で管理します。
-
-| セクション | 主な項目 | 内容 |
-| --- | --- | --- |
-| `agent` | `provider`, `model`, `max_tokens`, `temperature`, `image_detail` | Agent 実行設定 |
-| `bot` | `history_size`, `save_failed_user_message`, `default_system_prompt` | 履歴と system prompt 設定 |
-| `logging` | `level`, `file` | ログ設定 |
-| `mcp` | `enabled`, `servers`, `search_result_limit` | MCP tool 設定 |
-
-現状の Agent 実行 provider は `openai` のみ対応しています。
+同じ入力は再取込しない。変更された既取込ファイルや衝突は停止する。旧履歴は発言者や場所を確定できないためlegacyに隔離。確認後は通常のComposeで再作成し /legacy を外す。以後は停止中に bot-data の内容をDBと画像一緒にバックアップする。**運用環境で down -v を実行するとVolumeが消える。** [切替・復元計画](docs/v2/migration_plan.md)
 
 ## X MCP 連携
 
@@ -152,75 +118,19 @@ mcp:
       request_timeout: 300
 ```
 
-他の MCP server も `mcp.servers` に追加できます。
+初版の検索対象は xapi の検索ツールです。MCP の接続権限や料金は X 側でも確認してください。
 
-```yaml
-mcp:
-  enabled: true
-  servers:
-    - name: "xapi"
-      transport: "http"
-      url: "https://api.x.com/mcp"
-      headers:
-        Authorization: "X_BEARER_TOKEN"
-    - name: "filesystem"
-      transport: "stdio"
-      command: "npx"
-      args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+## ローカル開発・試験
+
+Python 3.14環境で次をリポジトリ直下から実行する。
+
+```sh
+python -m pip install -r bot/requirements.txt
+python -m pytest -q -m "not smoke and not requires_api_key"
+(cd bot && python -m tools.chat_cli --guild-id 1 --fake-agent --text hello)
+bash tests/integration/recreate.sh
 ```
 
-## Discord コマンド
+CLIは bot/cli-data を使用し、CLI_DATA_DIRで変更可能。--fake-agent は外部通信なし。Docker試験は一時プロジェクトで実行し、その試験のVolumeだけを後始末する。組織のCAが必要な場合は BUILD_CA_FILE に信頼済みCAバンドルを指定する。Dockerfileは任意のBuildKit secret pip_ca に対応する。
 
-| コマンド | 内容 |
-| --- | --- |
-| `/history` | 現在 Guild の直近履歴を表示 |
-| `/history_reset` | 現在 Guild の履歴を削除 |
-| `/chara <text>` | 現在 Guild の system prompt を変更 |
-| `/chara_reset` | system prompt をデフォルトへ戻す |
-| `/config` | 現在 Guild の有効設定を表示 |
-| `/config_set_model <provider> <model>` | 現在 Guild のモデル設定を変更。provider は `openai` のみ |
-| `/config_reset` | 現在 Guild の設定をデフォルトへ戻す |
-| `/help` | コマンド一覧を表示 |
-
-## ローカル CLI
-
-Discord を起動せずに `ChatService` を確認できます。コンテナ内、または依存関係を入れたローカル環境で実行します。
-
-```bash
-cd bot
-python -m tools.chat_cli --guild-id 123456789 --text "こんにちは" --fake-agent
-```
-
-履歴表示:
-
-```bash
-cd bot
-python -m tools.chat_cli --guild-id 123456789 --show-history
-```
-
-履歴削除:
-
-```bash
-cd bot
-python -m tools.chat_cli --guild-id 123456789 --reset-history
-```
-
-## テスト
-
-依存関係をインストールした環境で実行します。
-
-```bash
-python -m pytest -q
-```
-
-## 設計書
-
-- [ソフトウェア全体設計書](docs/software_overall_design.md)
-- [モジュール詳細設計書](docs/module_detail_design.md)
-- [テスト計画](docs/test_plan.md)
-
-## 注意事項
-
-- `DISCORD_BOT_TOKEN` と `OPENAI_API_KEY` はリポジトリにコミットしないでください。
-- セッション履歴にはユーザー入力が保存されます。運用環境では `bot/data/sessions/` の取り扱いに注意してください。
-- 現在は `cogs.chat` のみを読み込む構成です。
+[要件と設計](docs/v2/requirements.md) ・ [受入試験](docs/v2/test_plan.md)

@@ -4,3 +4,7 @@
 **/*.log
 .git
 .env
+
+**/cli-data/
+**/.env*
+**/logs/
