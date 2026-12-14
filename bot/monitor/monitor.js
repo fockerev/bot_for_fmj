@@ -1,0 +1,126 @@
+"use strict";
+const root = document.documentElement;
+const guild = document.querySelector("#guild");
+const theme = document.querySelector("#theme");
+const refresh = document.querySelector("#refresh");
+const main = document.querySelector("main");
+const tabs = document.querySelectorAll("[data-tab]");
+const labels = {
+  ready:"Discord 接続", uptime:"稼働時間（秒）", bot_version:"Bot バージョン", maf_version:"MAF バージョン",
+  cpu_percent:"プロセス CPU（%）", rss_bytes:"常駐メモリ（バイト）", db_bytes:"DB + WAL（バイト）",
+  turns:"本日の送信成功", settled_usd:"今月の精算済み（推定 USD）", pending_usd:"今月の未確定（推定 USD）",
+  remaining_usd:"今月の残予算（推定 USD）", global_stopped:"全体予算による停止", memories:"記憶件数",
+  images:"保存画像数", image_bytes:"画像容量（バイト）", errors:"エラー件数",
+  "models.chat":"対話モデル","models.embedding":"埋め込みモデル","models.memory_extraction":"抽出モデル",
+  "models.summarization":"要約モデル","models.vision":"画像モデル","models.relevance":"関連度モデル",
+  "models.web_search":"検索モデル","agent.temperature":"温度","agent.max_tokens":"出力上限",
+  "conversation.channel_history_limit":"周辺履歴件数","conversation.short_term_limit":"短期履歴件数",
+  "conversation.continuation.enabled":"会話継続","conversation.continuation.timeout_seconds":"継続時間（秒）",
+  "conversation.continuation.max_turns":"継続上限（ターン）", "memory.idle_seconds":"抽出待機（秒）",
+  "memory.batch_messages":"一括抽出件数","memory.retrieval_limit":"記憶検索件数",
+  "memory.history_days":"履歴保存（日）","memory.image_days":"画像保存（日）",
+  "tools.web_search":"Web 検索","tools.url_reader":"URL 読み取り","tools.max_images":"画像上限（枚）",
+  "tools.max_search_calls":"検索回数上限","tools.max_image_bytes":"画像上限（バイト）",
+  "usage.guild_limit_usd":"月次上限（USD）","usage.global_limit_usd":"全体月次上限（USD）",
+  "usage.thresholds":"警告閾値（%）",system_prompt:"固定人格",x_mcp:"X MCP",
+  channel:"チャンネル",display_name:"投稿者",user:"投稿",assistant:"応答",attachments:"添付件数",
+  models:"使用モデル",input_tokens:"入力トークン",output_tokens:"出力トークン",response_ms:"応答時間（ms）",
+  tools:"ツール",scope:"対象",level:"レベル",module:"モジュール",type:"例外型",cause:"原因",
+};
+const stamp = time => new Date(time).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})+" JST";
+const node = (tag, text) => {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  return el;
+};
+function format(value) {
+  if (Array.isArray(value)) return value.join("、") || "該当なし";
+  if (typeof value === "boolean") return value ? "はい" : "いいえ";
+  return value ?? "—";
+}
+function render(data, tab) {
+  main.replaceChildren();
+  if (tab === "errors") main.append(node("p","再起動時にエラー履歴は消去されます。"));
+  if (Array.isArray(data) && !data.length) main.append(node("p","該当なし"));
+  for (const row of Array.isArray(data) ? data : [data]) {
+    const card = node("article");
+    main.append(card);
+    if (row.created_at != null) card.append(node("h2",stamp(row.created_at * 1000)));
+    const grid = node("section");
+    card.append(grid);
+    for (const [key, item] of Object.entries(row)) {
+      if (!Object.hasOwn(labels,key)) continue;
+      const field = node("div");
+      const title = node("h3",labels[key]);
+      const value = tab === "parameters" ? item.value : item;
+      if (tab === "parameters") title.append(node("small",item.source));
+      if (["user","assistant","system_prompt"].includes(key)) field.className = "wide";
+      field.append(title,node("p",format(value)));
+      grid.append(field);
+    }
+    if (row.stack?.length) {
+      const details = node("details");
+      details.append(node("summary","詳細"));
+      for (const frame of row.stack) details.append(node("p",frame.file+" · "+frame.function+" · "+frame.line+" 行"));
+      card.append(details);
+    }
+  }
+}
+
+let tab = "overview", active, timer;
+async function get(path,signal) {
+  const response = await fetch("/api/guilds"+path,{signal,cache:"no-store"});
+  if (!response.ok) throw Error();
+  return response.json();
+}
+async function load(relist = false) {
+  clearTimeout(timer);
+  active?.abort();
+  if (document.hidden) return;
+  const controller = active = new AbortController();
+  const signal = controller.signal;
+  try {
+    if (relist || !guild.value) {
+      const {data} = await get("",signal);
+      if (signal.aborted) return;
+      const previous = guild.value;
+      guild.replaceChildren(...data.map(g => new Option(g.name,g.id)));
+      if (data.some(g => g.id === previous)) guild.value = previous;
+      if (previous !== guild.value) main.replaceChildren();
+      if (!guild.value) {
+        main.textContent = "参加サーバーなし";
+        refresh.textContent = "更新";
+        return;
+      }
+    }
+    const result = await get("/"+guild.value+"/"+tab,signal);
+    if (signal.aborted) return;
+    render(result.data,tab);
+    document.querySelector("#last").textContent = "最終更新 " + stamp(result.as_of);
+    refresh.textContent = "更新";
+  } catch {
+    if (signal.aborted) return;
+    main.textContent = "取得できませんでした。接続を確認してください。";
+    refresh.textContent = "再試行";
+  } finally {
+    if (!signal.aborted) timer = setTimeout(load, Number(root.dataset.interval)*1000);
+  }
+}
+function switchView() {
+  main.replaceChildren();
+  load();
+}
+tabs.forEach(button => button.onclick = () => {
+  tab = button.dataset.tab;
+  tabs.forEach(b => b.setAttribute("aria-pressed",String(b === button)));
+  switchView();
+});
+guild.onchange = switchView;
+refresh.onclick = () => load(true);
+theme.value = root.dataset.theme = localStorage.getItem("theme") || root.dataset.theme;
+theme.onchange = () => {
+  root.dataset.theme = theme.value;
+  localStorage.setItem("theme",theme.value);
+};
+document.addEventListener("visibilitychange",() => load(true));
+load();
