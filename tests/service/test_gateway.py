@@ -1,0 +1,93 @@
+import pytest, httpx, json
+from bot.modules.config import AppConfig
+from bot.modules.repository import Repository
+from bot.modules.usage_service import Usage
+
+
+@pytest.mark.asyncio
+async def test_t13_maf_billing(tmp_path, monkeypatch):
+    from importlib.util import find_spec
+
+    assert find_spec("bot.modules.gateway")
+    from bot.modules.gateway import Gateway
+
+    monkeypatch.setenv("OPENAI_API_KEY", "offline")
+    cfg = AppConfig.load("bot/setting.yaml")
+    cfg.options["usage"].update(global_limit_usd=1, guild_limit_usd=1)
+    cfg.prices = {
+        "gpt-4.1": dict(
+            input=1000000,
+            output=2000000,
+            search=100,
+            max_input=10000,
+            purposes=["chat", "web_search"],
+        )
+    }
+    repo = Repository(tmp_path)
+
+    def respond(req):
+        data = json.loads(req.content)
+        assert req.url.path.endswith("responses") and data["max_output_tokens"] == 1600
+        if req.url.path.endswith("responses"):
+            return httpx.Response(
+                200,
+                json={
+                    "id": "a",
+                    "created_at": 1,
+                    "model": "gpt-4.1",
+                    "status": "completed",
+                    "output": [
+                        {
+                            "type": "message",
+                            "content": [
+                                {
+                                    "type": "output_text",
+                                    "text": "found"
+                                    if "max_tool_calls" in data
+                                    else "ok",
+                                    "annotations": [
+                                        {
+                                            "type": "url_citation",
+                                            "url": "https://example.org",
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                    "usage": {"input_tokens": 10, "output_tokens": 2},
+                },
+            )
+        assert data["model"] == "gpt-4.1"
+        return httpx.Response(
+            200,
+            json=dict(
+                id="a",
+                model="gpt-4.1",
+                created=1,
+                object="chat.completion",
+                choices=[
+                    dict(
+                        index=0,
+                        finish_reason="stop",
+                        message=dict(role="assistant", content="ok"),
+                    )
+                ],
+                usage=dict(prompt_tokens=10, completion_tokens=2, total_tokens=12),
+            ),
+        )
+
+    svc = Usage(repo, cfg)
+    ai = Gateway(svc, lambda: httpx.MockTransport(respond))
+    from bot.modules.chat_models import ChatMessage, ChatContentPart
+
+    answer, tools = await ai.chat(
+        "1", "r", [ChatMessage("user", [ChatContentPart("text", "検索して weather")])]
+    )
+    assert (
+        answer.startswith("ok")
+        and "https://example.org" in answer
+        and tools == ["web_search"]
+    )
+    assert svc.spent("1") == 128
+    repo.db.close()

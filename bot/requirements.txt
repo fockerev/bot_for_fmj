@@ -8,3 +8,12 @@ pytest-asyncio
 agent-framework-openai==1.18.2
 mcp>=2.2,<3
 httpx
+numpy
+fastapi
+uvicorn>=0.57
+argon2-cffi
+psutil
+jinja2
+pillow
+aiohttp
+yarl
