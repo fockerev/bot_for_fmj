@@ -284,7 +284,12 @@ class Gateway:
                 raise
             if not response.text:
                 raise ValueError("empty response")
-            return "\n".join([response.text, *dict.fromkeys(failures + urls)]), used
+            answer = response.text
+            if answer.startswith("Function invocation limit reached"):
+                answer = (
+                    "ツール実行の上限に達しました。質問を絞ってもう一度お試しください。"
+                )
+            return "\n".join([answer, *dict.fromkeys(failures + urls)]), used
 
     async def x_search(self, adapter, query):
         server = next(s for s in self.config.mcp.servers if s.name == "xapi")

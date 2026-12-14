@@ -98,3 +98,77 @@ async def test_t13_maf_billing(tmp_path, monkeypatch):
     )
     assert svc.spent("1") == 128
     repo.db.close()
+
+
+async def test_automatic_web_is_bounded_and_does_not_forward_recall(
+    tmp_path, monkeypatch
+):
+    from bot.modules.gateway import Gateway
+    from bot.modules.chat_models import ChatMessage, ChatContentPart
+
+    monkeypatch.setenv("OPENAI_API_KEY", "offline")
+    cfg = AppConfig.load("bot/setting.yaml")
+    cfg.options["usage"].update(global_limit_usd=10, guild_limit_usd=10)
+    cfg.prices = {
+        "gpt-4.1": dict(
+            input=1000000,
+            output=2000000,
+            search=100,
+            max_input=10000,
+            purposes=["chat", "web_search"],
+        )
+    }
+    repo = Repository(tmp_path)
+    calls = []
+
+    def respond(req):
+        data = json.loads(req.content)
+        search = "max_tool_calls" in data
+        calls.append(search)
+        i = len(calls)
+        if search:
+            assert data["input"] == "weather"
+            output = [
+                dict(type="web_search_call", status="completed", id="ws"),
+                dict(
+                    type="message",
+                    content=[
+                        dict(
+                            type="output_text",
+                            text="ok",
+                            annotations=[
+                                dict(type="url_citation", url="https://example.org")
+                            ],
+                        )
+                    ],
+                ),
+            ]
+        else:
+            output = [
+                dict(
+                    type="function_call",
+                    name="web_search",
+                    id=f"fc_{i}",
+                    call_id=f"c{i}",
+                    arguments=json.dumps({"query": "private" if i == 1 else "weather"}),
+                )
+            ]
+        return httpx.Response(
+            200,
+            json=dict(
+                id=f"r{i}",
+                created_at=1,
+                model="gpt-4.1",
+                status="completed",
+                output=output,
+                usage=dict(input_tokens=5, output_tokens=6, total_tokens=11),
+            ),
+        )
+
+    ai = Gateway(Usage(repo, cfg), lambda: httpx.MockTransport(respond))
+    answer, used = await ai.chat(
+        "1", "1", [ChatMessage("user", [ChatContentPart("text", "weather")])]
+    )
+    assert calls.count(True) == 1 and calls.count(False) <= 5
+    assert "Function invocation" not in answer
+    repo.db.close()
