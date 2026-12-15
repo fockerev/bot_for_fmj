@@ -253,3 +253,55 @@ def test_runtime_env(tmp_path, monkeypatch):
     monkeypatch.setenv("GUILD_ID", "0")
     with pytest.raises(RuntimeError, match="GUILD_ID"):
         main.load_environment()
+
+
+async def test_monitor_registration_sync_and_restart(tmp_path, monkeypatch):
+    import asyncio
+    from pathlib import Path
+
+    import discord
+
+    monkeypatch.syspath_prepend(str(Path("bot").resolve()))
+    import main
+
+    monkeypatch.setenv("BOT_DATA_DIR", str(tmp_path))
+    cfg = AppConfig.load("bot/setting.yaml")
+    saved = 123456789012345678
+    error = discord.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), "no access")
+    async with main.DiscordBot(cfg, logging.getLogger(), [1], "!") as bot:
+        bot.tree.sync = AsyncMock(side_effect=error)
+        with pytest.raises(discord.Forbidden):
+            await bot.register_guild(saved)
+        assert not bot.repo.rows("SELECT guild_id FROM command_guilds")
+        assert bot.guild_ids == [1]
+        bot.tree.sync = AsyncMock(return_value=[])
+        assert await asyncio.gather(bot.register_guild(saved), bot.register_guild(saved)) == [True, False]
+        assert not await bot.register_guild(1)
+        bot.tree.sync.assert_awaited_once()
+        assert bot.tree.sync.await_args.kwargs["guild"].id == saved
+        assert bot.repo.scalar("SELECT guild_id FROM command_guilds") == str(saved)
+    async with main.DiscordBot(cfg, logging.getLogger(), [1], "!") as bot:
+        bot.tree.sync = AsyncMock(return_value=[])
+        await bot.setup_hook()
+        assert bot.guild_ids == [1, saved]
+        assert [c.kwargs["guild"].id for c in bot.tree.sync.await_args_list] == [1, saved]
+        assert bot.tree.get_command("memory_extract", guild=discord.Object(id=saved))
+    async with main.DiscordBot(cfg, logging.getLogger(), [1], "!") as bot:
+        bot.tree.sync = AsyncMock(side_effect=[[], error])
+        await bot.setup_hook()
+        assert bot.guild_ids == [1]
+
+
+def test_command_guilds_upgrade_keeps_v2_data(tmp_path):
+    repo = Repository(tmp_path)
+    repo.ensure("7")
+    repo.run("DROP TABLE command_guilds")
+    repo.run("PRAGMA user_version=2")
+    repo.db.close()
+    upgraded = Repository(tmp_path)
+    try:
+        assert upgraded.scalar("PRAGMA user_version") == 3
+        assert upgraded.scalar("SELECT guild_id FROM guilds") == "7"
+        assert not upgraded.rows("SELECT guild_id FROM command_guilds")
+    finally:
+        upgraded.db.close()

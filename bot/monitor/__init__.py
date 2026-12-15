@@ -1,4 +1,4 @@
-"""Authenticated, GET-only loopback monitor for the bot process."""
+"""Authenticated loopback monitor for the bot process."""
 
 import asyncio
 import base64
@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 
+import discord
 import uvicorn
 from argon2 import PasswordHasher, Type, extract_parameters
 from argon2.exceptions import VerifyMismatchError
@@ -124,7 +125,16 @@ def create_app(bot, repo, config):
                 if await asyncio.to_thread(verify, hashes[other], password):
                     return failure(401)
                 distinct = True
-        if request.method != "GET":
+        if request.method == "POST" and re.fullmatch(
+            r"/api/guilds/[^/]+/register", request.url.path
+        ):
+            if (
+                role != "owner"
+                or request.headers.get("origin") != f"http://{host}"
+                or request.headers.get("x-monitor-action") != "register"
+            ):
+                return failure(403)
+        elif request.method != "GET":
             return failure(405)
         request.state.role = role
         response = await call_next(request)
@@ -167,10 +177,25 @@ def create_app(bot, repo, config):
             return failure(503)
         return success(
             [
-                {"id": str(g.id), "name": g.name}
+                {"id": str(g.id), "name": g.name, "registered": g.id in bot.guild_ids}
                 for g in sorted(bot.guilds, key=lambda item: item.id)
             ]
         )
+
+    @app.post("/api/guilds/{g}/register")
+    async def register(g: str):
+        if not bot.is_ready():
+            return failure(503)
+        if not re.fullmatch(r"[1-9][0-9]{0,19}", g) or int(g) >= 2**64:
+            return failure(400)
+        if not any(str(x.id) == g for x in bot.guilds):
+            return failure(404)
+        try:
+            added = await bot.register_guild(int(g))
+        except discord.HTTPException:
+            LOGGER.warning("Guild command sync failed", extra={"guild_id": g})
+            return failure(502)
+        return success({"id": g, "added": added})
 
     @app.get("/api/guilds/{g}/{tab}")
     async def details(request: Request, g: str, tab: str):

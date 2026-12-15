@@ -7,7 +7,7 @@
 | 変数 | 要否 | 役割・省略時 |
 |---|---|---|
 | DISCORD_BOT_TOKEN、OPENAI_API_KEY | 必須 | DiscordとOpenAIの認証。Gitに登録しない |
-| GUILD_ID | 必須 | コマンド同期先のサーバーID。複数はカンマ区切り。アクセス制限用ではない |
+| GUILD_ID | 必須 | コマンド同期先のサーバーID。複数はカンマ区切り。モニターで追加したIDはSQLiteから合流する。アクセス制限用ではない |
 | BOT_PREFIX、TZ | 任意 | コマンド接頭辞は `/`、Composeのタイムゾーンは Asia/Tokyo。月次集計はJST固定 |
 | MONITOR_OWNER_HASH、MONITOR_OPERATOR_HASH | 管理画面のみ | 別々のパスワードから生成したArgon2idハッシュ |
 | MONITOR_PORT | 任意 | Composeでは8080。公開ポートと内部待受を同じ値に設定 |

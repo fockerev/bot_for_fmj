@@ -67,6 +67,59 @@ function render(data, tab) {
   }
 }
 
+const registration = document.querySelector("#register");
+const guildId = document.querySelector("#guild-id");
+const statusLine = document.querySelector("#register-status");
+let servers = [], syncing = false;
+function checkGuild() {
+  if (!registration || syncing) return;
+  const selected = servers.find(g => g.id === guildId.value);
+  registration.querySelector("button").disabled = !selected || selected.registered;
+  statusLine.textContent = selected
+    ? selected.name + (selected.registered ? " は登録済みです。" : " を同期先に追加できます。")
+    : guildId.value ? "Botの参加を確認し、一覧を更新してください。" : "";
+}
+if (registration) {
+  guildId.oninput = checkGuild;
+  registration.onsubmit = async event => {
+    event.preventDefault();
+    const selected = servers.find(g => g.id === guildId.value);
+    if (!selected || selected.registered || syncing) return;
+    syncing = true;
+    guildId.disabled = registration.querySelector("button").disabled = true;
+    statusLine.textContent = selected.name + " と同期しています…";
+    try {
+      const response = await fetch("/api/guilds/"+selected.id+"/register", {
+        method:"POST", headers:{"X-Monitor-Action":"register"}
+      });
+      if (!response.ok) {
+        statusLine.textContent = ({
+          403:"ownerでログインしてください。",
+          404:"Botの参加を確認して一覧を更新してください。",
+          502:"Discordとの同期に失敗しました。Botの参加状況と権限を確認してください。"
+        })[response.status] || "登録を確認できません。更新して再度お試しください。";
+        return;
+      }
+      const {data} = await response.json();
+      selected.registered = true;
+      const current = servers.find(g => g.id === selected.id);
+      if (current) current.registered = true;
+      for (const option of document.querySelector("#guild-options").options) {
+        if (option.value === selected.id) option.label = selected.name + "（登録済み）";
+      }
+      statusLine.textContent = selected.name + (data.added ? " を追加して同期しました。" : " は登録済みです。");
+      guild.value = selected.id;
+      main.replaceChildren();
+      load();
+    } catch {
+      statusLine.textContent = "接続を確認して一覧を更新してください。";
+    } finally {
+      syncing = guildId.disabled = false;
+      registration.querySelector("button").disabled = selected.registered;
+    }
+  };
+}
+
 let tab = "overview", active, timer;
 async function get(path,signal) {
   const response = await fetch("/api/guilds"+path,{signal,cache:"no-store"});
@@ -84,6 +137,12 @@ async function load(relist = false) {
       const {data} = await get("",signal);
       if (signal.aborted) return;
       const previous = guild.value;
+      servers = data;
+      if (registration) {
+        document.querySelector("#guild-options").replaceChildren(...data.map(g =>
+          new Option(g.name + (g.registered ? "（登録済み）" : ""), g.id)));
+        checkGuild();
+      }
       guild.replaceChildren(...data.map(g => new Option(g.name,g.id)));
       if (data.some(g => g.id === previous)) guild.value = previous;
       if (previous !== guild.value) main.replaceChildren();
