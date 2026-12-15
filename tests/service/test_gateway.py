@@ -240,3 +240,64 @@ async def test_auxiliary_output_limit(tmp_path, monkeypatch, purpose, limit):
     ai = Gateway(Usage(repo, cfg), lambda: httpx.MockTransport(respond))
     assert await ai("1", "r", purpose, "test") == "ok"
     repo.db.close()
+
+
+async def test_x_news_and_posts_use_independent_results(tmp_path, monkeypatch):
+    from bot.modules.chat_models import ChatContentPart, ChatMessage
+    from bot.modules.gateway import Gateway
+
+    monkeypatch.setenv("OPENAI_API_KEY", "offline")
+    cfg = AppConfig.load("bot/setting.yaml")
+    cfg.mcp.enabled = True
+    repo = Repository(tmp_path)
+    calls = []
+
+    def respond(req):
+        data = json.loads(req.content)
+        assert "max_tool_calls" not in data
+        i = len(calls)
+        if i < 2:
+            args = {"query": "ゲーム", "category": ("news", "posts")[i]}
+            output = [
+                {
+                    "type": "function_call",
+                    "name": "x_search",
+                    "id": f"fc_{i}",
+                    "call_id": f"c{i}",
+                    "arguments": json.dumps(args),
+                }
+            ]
+        else:
+            output = [
+                {
+                    "type": "message",
+                    "content": [
+                        {"type": "output_text", "text": "ok", "annotations": []}
+                    ],
+                }
+            ]
+        return httpx.Response(
+            200,
+            json={
+                "id": f"r{i}",
+                "created_at": 1,
+                "model": "gpt-6.2-sol",
+                "status": "completed",
+                "output": output,
+                "usage": {"input_tokens": 5, "output_tokens": 6, "total_tokens": 11},
+            },
+        )
+
+    async def search(adapter, query, category):
+        calls.append((query, category))
+        return category
+
+    ai = Gateway(Usage(repo, cfg), lambda: httpx.MockTransport(respond))
+    monkeypatch.setattr(ai, "x_search", search)
+    msg = ChatMessage(
+        "user", [ChatContentPart("text", "Xでゲームのニュースと投稿を検索して")]
+    )
+    answer, used = await ai.chat("1", "1", [msg])
+    assert answer == "ok" and used == ["x_search", "x_search"]
+    assert calls == [("ゲーム", "news"), ("ゲーム", "posts")]
+    repo.db.close()

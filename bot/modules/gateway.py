@@ -13,6 +13,7 @@ from openai import AsyncOpenAI
 
 from .agent_service import AgentSettings, MCPServerSettings, MicrosoftAgentService
 from .chat_models import ChatContentPart, ChatMessage
+from .x_tools import XCategory, select_tool, tool_arguments
 
 
 class Meter(httpx.AsyncBaseTransport):
@@ -149,12 +150,12 @@ class Gateway:
         used, urls, failures = [], [], []
         cache = {}
 
-        async def search(query, kind):
+        async def search(query, kind, category="posts"):
             if not query.strip() or any(
                 term.casefold() not in text.casefold() for term in query.split()
             ):
                 return "今回の入力の検索語のみ指定できます"
-            key = (kind, " ".join(query.casefold().split()))
+            key = (kind, category, " ".join(query.casefold().split()))
             if key in cache:
                 return cache[key]
             if len(cache) >= opts["tools"]["max_search_calls"] or len(used) >= 4:
@@ -173,7 +174,7 @@ class Gateway:
                         raise ValueError()
                     cache[key] = result
                 else:
-                    cache[key] = await self.x_search(adapter, query)
+                    cache[key] = await self.x_search(adapter, query, category)
             except Exception:
                 failures.append(kind + " を利用できませんでした。")
             return cache[key]
@@ -184,9 +185,13 @@ class Gateway:
             return await search(query, "web_search")
 
         @tool
-        async def x_search(query: str) -> str:
-            """Xの投稿や反応の検索。"""
-            return await search(query, "x_search")
+        async def x_search(query: str, category: XCategory = "posts") -> str:
+            """Xの公開情報を調べる。queryは今回の入力から抜き出す。
+            postsは投稿や反応、newsはニュース、usersは人物の名前検索、spacesはスペース。
+            profileはプロフィール、author_postsは本人の投稿。どちらもqueryは@ユーザー名のみ。
+            trendsは日本の現在のトレンド一覧。queryは質問の語を指定し、話題の絞り込みは取得後に行う。
+            """
+            return await search(query, "x_search", category)
 
         @tool
         async def search_memory(query: str) -> str:
@@ -197,7 +202,10 @@ class Gateway:
             return json.dumps(await recall(query), ensure_ascii=False)
 
         tools = [search_memory] if recall else []
-        if force or "検索して" in text or "Webで検索" in text:
+        x_requested = self.config.mcp.enabled and re.search(
+            r"(?<![a-z0-9])x(?![a-z0-9])|twitter|ツイッター|ツイッタラー|ツイート", text, re.IGNORECASE
+        )
+        if force or "Webで検索" in text or ("検索して" in text and not x_requested):
             result = await search(text, "web_search")
             if not used or failures:
                 return failures[0] if failures else result, used
@@ -249,24 +257,19 @@ class Gateway:
                 )
             return "\n".join([answer, *dict.fromkeys(failures + urls)]), used
 
-    async def x_search(self, adapter, query):
+    async def x_search(self, adapter, query, category: XCategory = "posts"):
         server = next(s for s in self.config.mcp.servers if s.name == "xapi")
         mcp = adapter.build_mcp_tool(MCPServerSettings(**asdict(server)))
         try:
             async with mcp:
-                fn = next(
-                    f
-                    for f in mcp.functions
-                    if "search" in f.name
-                    and (not server.allowed_tools or f.name in server.allowed_tools)
-                )
+                functions = {f.name: f for f in mcp.functions}
+                tool_name = select_tool(category, set(functions), server.allowed_tools)
                 if server.approval_mode != "never_require":
                     raise ValueError("approval")
-                result = await mcp.call_tool(
-                    fn.name,
-                    query=query,
-                    max_results=max(10, self.config.mcp.search_result_limit),
+                args = tool_arguments(
+                    category, query, functions[tool_name].parameters(), self.config.mcp.search_result_limit
                 )
+                result = await mcp.call_tool(tool_name, **args)
                 if isinstance(result, str):
                     return result[:12000]
                 text = "\n".join(part.text for part in result if part.type == "text" and part.text)
