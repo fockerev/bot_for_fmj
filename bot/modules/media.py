@@ -13,9 +13,17 @@ import aiohttp
 from PIL import Image
 from yarl import URL
 
+from .error_info import ErrorInfo, report_failure
+
 _LINK = re.compile(r"""https?://[^\s<>"「」『』、。]+""", re.I)
 _FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP"}
 _TEXT = {"text/plain", "text/html"}
+
+
+class DownloadError(ValueError):
+    def __init__(self, status):
+        super().__init__("Download failed")
+        self.status = status
 
 
 def _public(address):
@@ -117,7 +125,7 @@ async def _fetch(source, max_image_bytes, image_only):
                         url = url.join(URL(response.headers["Location"]))
                         continue
                     if response.status != 200:
-                        raise ValueError("Download failed")
+                        raise DownloadError(response.status)
                     mime = response.content_type
                     if mime in _FORMATS:
                         return await _read(response, max_image_bytes), mime
@@ -176,7 +184,7 @@ def _links(text):
         yield link
 
 
-async def prepare(text, attachments, reply_images, options, vision):
+async def prepare(text, attachments, reply_images, options, vision, guild=None):
     """Return untrusted context, current attachment records, and user-facing warnings."""
     tools = options["tools"]
     context, images, warnings = [], [], []
@@ -226,14 +234,14 @@ async def prepare(text, attachments, reply_images, options, vision):
                 context.append(f"{name}\n{description}")
                 if label == "添付":
                     images[-1] = (data, mime, description)
-            except Exception:
-                # Isolate each network, decoder or model failure. Never expose signed CDN URLs.
-                if is_link:
-                    warnings.append(
-                        f"{index}件目のURLを読み取れません。本文を貼り付けてください。"
-                    )
-                else:
-                    warnings.append(f"{name} を読み取れません。")
+            except Exception as exc:
+                # Do not include signed URLs or provider payloads in diagnostics.
+                action = f"{index}件目のURL" if is_link else name
+                fallback = (
+                    ErrorInfo("URL_READ_FAILED", "URLを読み取れません。本文を貼り付けてください。")
+                    if is_link else ErrorInfo("IMAGE_READ_FAILED", "画像を読み取れません。")
+                )
+                warnings.append(report_failure(guild, action, exc, fallback))
     if warnings and not context and not text.strip():
         warnings.append("画像を再添付してください。")
     return context, images, warnings

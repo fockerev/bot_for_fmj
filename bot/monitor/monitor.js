@@ -25,7 +25,8 @@ const labels = {
   system_prompt:"固定人格",x_mcp:"X MCP",
   channel:"チャンネル",display_name:"投稿者",user:"投稿",assistant:"応答",attachments:"添付件数",
   models:"使用モデル",input_tokens:"入力トークン",output_tokens:"出力トークン",response_ms:"応答時間（ms）",
-  tools:"ツール",scope:"対象",level:"レベル",module:"モジュール",type:"例外型",cause:"原因",
+  tools:"ツール",scope:"対象",level:"レベル",module:"モジュール",type:"例外型",
+  http_status:"HTTP ステータス",error_code:"エラーコード",cause:"エラーメッセージ",
 };
 const stamp = time => new Date(time).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})+" JST";
 const node = (tag, text) => {
