@@ -29,6 +29,18 @@ class Options:
     def configure(self, data):
         self.options = deepcopy(DEFAULTS)
         self.explicit = set()
+        limits = data.get("output_limits", {})
+        if not isinstance(limits, dict):
+            raise ValueError("output_limits")
+        for purpose, limit in limits.items():
+            if (
+                purpose not in DEFAULTS["models"]
+                or purpose == "embedding"
+                or type(limit) is not int
+                or limit < 1
+            ):
+                raise ValueError(f"output_limits.{purpose}")
+        self.output_limits = limits.copy()
         self.model_options = data.get("model_options", data.get("prices", {}))
         if not isinstance(self.model_options, dict):
             raise ValueError("model_options")

@@ -21,16 +21,18 @@ async def test_t13_maf_tokens(tmp_path, monkeypatch):
 
     def respond(req):
         data = json.loads(req.content)
+        assert data["model"] == "gpt-6.2-sol"
+        assert "temperature" not in data
         if "max_tool_calls" in data:
             assert data.get("tool_choice") == "required"
-        assert req.url.path.endswith("responses") and data["max_output_tokens"] == 1600
+        assert req.url.path.endswith("responses") and data["max_output_tokens"] == 4096
         if req.url.path.endswith("responses"):
             return httpx.Response(
                 200,
                 json={
                     "id": "a",
                     "created_at": 1,
-                    "model": "gpt-4.1",
+                    "model": "gpt-6.2-sol",
                     "status": "completed",
                     "output": [
                         {
@@ -59,24 +61,6 @@ async def test_t13_maf_tokens(tmp_path, monkeypatch):
                     "usage": {"input_tokens": 10, "output_tokens": 2},
                 },
             )
-        assert data["model"] == "gpt-4.1"
-        return httpx.Response(
-            200,
-            json=dict(
-                id="a",
-                model="gpt-4.1",
-                created=1,
-                object="chat.completion",
-                choices=[
-                    dict(
-                        index=0,
-                        finish_reason="stop",
-                        message=dict(role="assistant", content="ok"),
-                    )
-                ],
-                usage=dict(prompt_tokens=10, completion_tokens=2, total_tokens=12),
-            ),
-        )
 
     svc = Usage(repo, cfg)
     ai = Gateway(svc, lambda: httpx.MockTransport(respond))
@@ -107,6 +91,8 @@ async def test_automatic_web_is_bounded_and_does_not_forward_recall(
 
     def respond(req):
         data = json.loads(req.content)
+        assert data["model"] == "gpt-6.2-sol"
+        assert "temperature" not in data
         search = "max_tool_calls" in data
         calls.append(search)
         i = len(calls)
@@ -142,7 +128,7 @@ async def test_automatic_web_is_bounded_and_does_not_forward_recall(
             json=dict(
                 id=f"r{i}",
                 created_at=1,
-                model="gpt-4.1",
+                model="gpt-6.2-sol",
                 status="completed",
                 output=output,
                 usage=dict(input_tokens=5, output_tokens=6, total_tokens=11),
@@ -216,4 +202,41 @@ async def test_bad_usage_metadata_does_not_break_successful_response(tmp_path):
         response = await client.post("https://example.org", json={"model": "test"})
         assert response.json() == payload
     assert svc.totals("1") == (0, 0)
+    repo.db.close()
+
+
+@pytest.mark.parametrize(
+    "purpose,limit",
+    [
+        ("vision", 4096),
+        ("memory_extraction", 2048),
+        ("summarization", 2048),
+        ("relevance", 512),
+    ],
+)
+@pytest.mark.asyncio
+async def test_auxiliary_output_limit(tmp_path, monkeypatch, purpose, limit):
+    from bot.modules.gateway import Gateway
+
+    monkeypatch.setenv("OPENAI_API_KEY", "offline")
+    repo = Repository(tmp_path)
+    cfg = AppConfig.load("bot/setting.yaml")
+
+    def respond(req):
+        assert json.loads(req.content)["max_completion_tokens"] == limit
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "ok"},
+                        "finish_reason": "stop",
+                    }
+                ]
+            },
+        )
+
+    ai = Gateway(Usage(repo, cfg), lambda: httpx.MockTransport(respond))
+    assert await ai("1", "r", purpose, "test") == "ok"
     repo.db.close()

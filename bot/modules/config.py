@@ -65,6 +65,10 @@ class AppConfig(Options):
     options: dict = field(default_factory=dict)
     explicit: set = field(default_factory=set)
     model_options: dict = field(default_factory=dict)
+    output_limits: dict[str, int] = field(default_factory=dict)
+
+    def output_limit(self, purpose: str) -> int:
+        return self.output_limits.get(purpose, self.agent.max_tokens)
 
     @classmethod
     def load(cls, path: Path | str) -> "AppConfig":
@@ -79,6 +83,11 @@ class AppConfig(Options):
             raise ConfigError(f"invalid yaml: {config_path}") from exc
 
         try:
+            if not isinstance(data, dict) or any(
+                not isinstance(data.get(key, {}), dict)
+                for key in ("agent", "bot", "logging", "mcp", "gpt")
+            ):
+                raise ValueError("expected YAML mappings")
             agent_data = _agent_data(data)
             bot_data = _bot_data(data)
             logging_data = data.get("logging") or {}
@@ -98,6 +107,7 @@ class AppConfig(Options):
                 "default_system_prompt",
             )
 
+            _validate_settings(agent_data, bot_data, mcp_data)
             return cls(
                 agent=AgentConfig(
                     provider=str(agent_data["provider"]),
@@ -123,6 +133,30 @@ class AppConfig(Options):
             raise ConfigError("invalid config value") from exc
 
 
+def _validate_settings(agent, bot, mcp):
+    if agent["provider"] != "openai":
+        raise ValueError("agent.provider must be openai")
+    for key, value in (
+        ("agent.model", agent["model"]),
+        ("bot.default_system_prompt", bot["default_system_prompt"]),
+    ):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(key)
+    if type(agent["max_tokens"]) is not int or agent["max_tokens"] < 1:
+        raise ValueError("agent.max_tokens")
+    if (
+        type(agent["temperature"]) not in (int, float)
+        or not 0 <= agent["temperature"] <= 2
+    ):
+        raise ValueError("agent.temperature")
+    if agent["image_detail"] not in ("low", "auto", "high"):
+        raise ValueError("agent.image_detail")
+    if type(bot["save_failed_user_message"]) is not bool:
+        raise ValueError("bot.save_failed_user_message")
+    if type(mcp.get("enabled", False)) is not bool:
+        raise ValueError("mcp.enabled")
+
+
 def _agent_data(data: dict[str, Any]) -> dict[str, Any]:
     agent = dict(data.get("agent") or {})
     gpt = data.get("gpt") or {}
@@ -133,7 +167,7 @@ def _agent_data(data: dict[str, Any]) -> dict[str, Any]:
         agent["model"] = (
             gpt.get("gemini_model") if provider == "gemini" else gpt.get("openai_model")
         )
-    agent.setdefault("max_tokens", gpt.get("max_token", 1600))
+    agent.setdefault("max_tokens", gpt.get("max_token", 4096))
     agent.setdefault("temperature", gpt.get("temperature", 1.0))
     agent.setdefault(
         "image_detail", _image_detail_from_legacy(gpt.get("image_resolution", 0))

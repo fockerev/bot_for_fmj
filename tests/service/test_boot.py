@@ -222,3 +222,34 @@ async def test_search_stops_sending_on_reset(tmp_path):
     await ChatCog(bot).search(ctx, "query")
     ctx.send.assert_awaited_once()
     repo.db.close()
+
+
+def test_runtime_env(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path("bot").resolve()))
+    import main
+
+    monkeypatch.setattr(main, "BASE_DIR", tmp_path / "bot")
+    main.BASE_DIR.mkdir()
+    (main.BASE_DIR / "setting.yaml").write_text(Path("bot/setting.yaml").read_text())
+    (tmp_path / ".env").write_text(
+        "DISCORD_BOT_TOKEN=example\nOPENAI_API_KEY=offline\nGUILD_ID=1,2,1\nMONITOR_PORT=9191\n"
+    )
+    for key in ("OPENAI_API_KEY", "GUILD_ID", "MONITOR_PORT", "BOT_PREFIX"):
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "runtime")
+    seen = {}
+
+    def boot(cfg, logger, guilds, prefix):
+        seen.update(port=cfg.options["monitor"]["port"], guilds=guilds)
+        return SimpleNamespace(run=lambda token: seen.update(token=token))
+
+    monkeypatch.setattr(main, "DiscordBot", boot)
+    monkeypatch.setattr(main, "setup_logging", lambda cfg: None)
+    main.main()
+    assert seen == {"port": 9191, "guilds": [1, 2], "token": "runtime"}
+    monkeypatch.setenv("GUILD_ID", "0")
+    with pytest.raises(RuntimeError, match="GUILD_ID"):
+        main.load_environment()

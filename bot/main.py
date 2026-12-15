@@ -6,6 +6,7 @@ from pathlib import Path
 
 import discord
 from discord.ext import commands
+from dotenv import load_dotenv
 from modules.config import AppConfig
 from modules.conversation_service import ConversationService
 from modules.gateway import Gateway
@@ -110,24 +111,30 @@ class DiscordBot(commands.Bot):
 
 
 def load_environment() -> tuple[str, list[int], str]:
-    token = os.getenv("DISCORD_BOT_TOKEN")
+    token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
     if not token:
         raise RuntimeError("DISCORD_BOT_TOKEN is required")
-    if not os.getenv("OPENAI_API_KEY"):
+    if not os.getenv("OPENAI_API_KEY", "").strip():
         raise RuntimeError("OPENAI_API_KEY is required")
     guild_id_text = os.getenv("GUILD_ID")
     if not guild_id_text:
         raise RuntimeError("GUILD_ID is required")
-    guild_ids = [
-        int(value.strip()) for value in guild_id_text.split(",") if value.strip()
-    ]
-    if not guild_ids:
-        raise RuntimeError("GUILD_ID is required")
+    values = [v.strip() for v in guild_id_text.split(",") if v.strip()]
+    if not values or any(
+        not v.isascii() or not v.isdecimal() or len(v) > 20 or not 0 < int(v) < 2**64
+        for v in values
+    ):
+        raise RuntimeError("GUILD_ID must contain comma-separated Discord server IDs")
+    guild_ids = list(dict.fromkeys(map(int, values)))
     return token, guild_ids, os.getenv("BOT_PREFIX") or "/"
 
 
 def main() -> None:
+    load_dotenv(BASE_DIR.parent / ".env", override=False, interpolate=False)
     config = AppConfig.load(BASE_DIR / "setting.yaml")
+    if port := os.getenv("MONITOR_PORT"):
+        config.options["monitor"]["port"] = int(port)
+        config.validate(config.effective(None, None))
     logger = setup_logging(config.logging)
     token, guild_ids, prefix = load_environment()
     bot = DiscordBot(config, logger, guild_ids, prefix)

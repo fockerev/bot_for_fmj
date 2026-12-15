@@ -112,6 +112,8 @@ def parameters(repo, config, g):
         if repo.scalar("SELECT 1 FROM characters WHERE guild_id=?", g)
         else "共通",
     }
+    for purpose, limit in config.output_limits.items():
+        result[f"output_limits.{purpose}"] = {"value": limit, "source": "共通"}
     for attr in ("temperature", "max_tokens"):
         if attr == "temperature" and not config.model_options.get(
             resolved["models"]["chat"], {}

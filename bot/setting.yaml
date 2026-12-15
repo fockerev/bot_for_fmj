@@ -1,32 +1,44 @@
+# 運用時の上書き設定。省略した会話・記憶・ツール設定は modules/defaults.yaml を参照。
 agent:
-  provider: "openai"
-  model: "gpt-4.1"
-  max_tokens: 1600
-  temperature: 1.0
-  image_detail: "low"
+  model: gpt-6.2-sol
+  max_tokens: 4096  # 生成1回あたりの共通上限
+  image_detail: auto
+
+# 未指定の用途は agent.max_tokens を継承する。
+output_limits:
+  memory_extraction: 2048
+  summarization: 2048
+  relevance: 512
+
+# temperature はモデルごとに送信可否を指定。旧モデルへの切り替えも許可する。
+model_options:
+  gpt-6.2-sol: {temperature: false}
+  gpt-5.4-mini: {temperature: false}
+  gpt-4.1: {}
 
 bot:
-  history_size: 16
+  default_system_prompt: "自然な関西弁で答えてください。雑談は短く、説明を求められたら必要な詳しさで答えてください。"
   save_failed_user_message: true
-  default_system_prompt: "Briefly reply unless otherwise mentioned. speaking Kansai dialect"
 
-logging:
-  level: "INFO"
-  file: "logs/bot.log"
+conversation:
+  short_term_limit: 16  # 保存済みの対話から使う行数。Discordの周辺投稿とは別枠。
+  continuation:
+    enabled: false
 
+tools:
+  web_search: true
+  url_reader: true
+
+# X検索は任意。利用する場合は .env に X_BEARER_TOKEN を設定して有効化する。
 mcp:
-  enabled: true
+  enabled: false
   servers:
-    - name: "xapi"
-      transport: "http"
-      url: "https://api.x.com/mcp"
+    - name: xapi
+      transport: http
+      url: https://api.x.com/mcp
       headers:
-        Authorization: "X_BEARER_TOKEN"
-      allowed_tools: []
-      approval_mode: "never_require"
-      request_timeout: 300
-  search_result_limit: 30
+        Authorization: X_BEARER_TOKEN
+      request_timeout: 30
 
 monitor:
-  enabled: false
-  port: 8080
+  enabled: false  # 有効化には .env の認証ハッシュ2種類が必要

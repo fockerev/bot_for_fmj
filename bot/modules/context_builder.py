@@ -66,7 +66,7 @@ class ContextBuilder:
         model = opt["models"]["chat"]
         limit = (
             self.config.model_options.get(model, {}).get("max_input", 128000)
-            - self.config.agent.max_tokens
+            - self.config.output_limit("chat")
             - 1500
         )
         while True:

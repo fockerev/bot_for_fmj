@@ -6,7 +6,7 @@ Python 3.14、discord.py、Microsoft Agent Framework Core 1.27.0 と OpenAI を�
 
 1. 旧版を運用中なら**先に下記のデータ退避を行う**。旧コンテナを削除するとJSONが消える場合がある。
 2. Docker Compose v2とBuildKitを使用。初回だけ `cp .env.example .env` を実行し、DISCORD_BOT_TOKEN、OPENAI_API_KEY、GUILD_ID（複数ならカンマ区切り）を設定。Discord Developer Portalで利用する特権Intentsを有効化し、Botにチャンネル閲覧、履歴閲覧、投稿、スレッド投稿とアプリコマンドの権限を付与する。
-3. bot/setting.yaml のモデルを設定する。Xを使わない場合は mcp.enabled を false にする。実行時のキーやパスワードをGitに入れない。
+3. [設定一覧](docs/v2/configuration.md)を確認する。配布時は gpt-6.2-sol を使用し、X検索と管理画面は無効。実行時のキーやパスワードをGitに入れない。
 4. `docker compose up -d --build` で起動し、`docker compose logs --tail=50 bot` で確認。共通設定はイメージ内に含まれるため変更後は再ビルドする。データは名前付きVolume bot-dataの /app/data に置く。1つのDBに対してBotは1プロセスに限定する。
 
 ### トークン利用量とモデル
@@ -33,7 +33,7 @@ docker compose run --rm --no-deps bot python -c 'from getpass import getpass; fr
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8080:127.0.0.1:8080 user@hostname
 ```
 
-手元のブラウザで http://127.0.0.1:8080/ を開く。ownerは非公開チャンネルを含む全Guildの保存済み対話を閲覧可能。operatorは概要・設定・エラーのみ。ホスト管理者からDBを隠す機能はない。ポート変更時は .env の MONITOR_PORT とYAML・転送指定を合わせる。LANへの公開設定を追加しない。[モニター仕様](docs/v2/monitor_design.md)
+手元のブラウザで http://127.0.0.1:8080/ を開く。ownerは非公開チャンネルを含む全Guildの保存済み対話を閲覧可能。operatorは概要・設定・エラーのみ。ホスト管理者からDBを隠す機能はない。ポート変更時は .env の MONITOR_PORT とSSH転送指定を合わせる。LANへの公開設定を追加しない。[モニター仕様](docs/v2/monitor_design.md)
 
 ## 旧JSONからの移行と保全
 
@@ -58,7 +58,7 @@ docker compose logs --tail=50 bot
 
 `bot/setting.yaml` の `mcp.enabled` を `true` にすると、Microsoft Agent Framework の MCP tool 経由で X API MCP server を Agent tool として利用します。OAuth user context が必要な場合は X 公式の `xurl` bridge を使います。
 
-`mcp.search_result_limit` は X MCP の検索 tool に渡す推奨取得件数です。X MCP は検索件数の最小値が 10 のため、10 未満に設定しても Agent への指示では 10 件以上を要求し、必要な件数だけ要約・表示します。現在の既定値は `30` です。
+`mcp.search_result_limit` は X MCP の検索 tool に渡す推奨取得件数です。X MCP は検索件数の最小値が 10 のため、10 未満に設定しても Agent への指示では 10 件以上を要求し、必要な件数だけ要約・表示します。現在の既定値は `20` です。
 
 ```yaml
 mcp:
@@ -94,7 +94,7 @@ mcp:
       headers:
         Authorization: "X_BEARER_TOKEN"
       approval_mode: "never_require"
-      request_timeout: 300
+      request_timeout: 30
 ```
 
 初版の検索対象は xapi の検索ツールです。MCP の接続権限や料金は X 側でも確認してください。

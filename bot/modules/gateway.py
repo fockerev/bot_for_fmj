@@ -85,7 +85,7 @@ class Gateway:
                     max_tool_calls=1,
                     tool_choice="required",
                     store=False,
-                    max_output_tokens=self.config.agent.max_tokens,
+                    max_output_tokens=self.config.output_limit(purpose),
                 )
                 urls = [
                     a.url
@@ -128,7 +128,7 @@ class Gateway:
                     dict(role="system", content=instructions[purpose]),
                     dict(role="user", content=text),
                 ],
-                max_completion_tokens=self.config.agent.max_tokens,
+                max_completion_tokens=self.config.output_limit(purpose),
             )
             out = res.choices[0].message.content
             if not out:
@@ -139,9 +139,10 @@ class Gateway:
         opts = self.config.effective(self.usage.db, g)
         cfg = self.config.agent
         model = opts["models"]["chat"]
+        chat_limit = self.config.output_limit("chat")
         adapter = MicrosoftAgentService()
         settings = AgentSettings(
-            "openai", model, cfg.temperature, cfg.max_tokens, cfg.image_detail
+            "openai", model, cfg.temperature, chat_limit, cfg.image_detail
         )
         system, converted = adapter.convert_messages(messages, settings)
         text = messages[-1].text_preview(4000)
@@ -230,7 +231,7 @@ class Gateway:
                     "allow_concurrent_invocation": False,
                 },
             )
-            options = {"max_tokens": cfg.max_tokens, "store": False}
+            options = {"max_tokens": chat_limit, "store": False}
             if self.config.model_options.get(model, {}).get("temperature", True):
                 options["temperature"] = cfg.temperature
             agent = runner.as_agent(
