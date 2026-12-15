@@ -204,3 +204,10 @@ async def test_m01_loopback_startup_and_shutdown(setup, client, monkeypatch):
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(task, 3)
     assert not server.is_serving()
+
+
+async def test_monitor_omits_disabled_temperature(client, setup):
+    cfg = setup[2]
+    cfg.model_options[cfg.agent.model] = {"temperature": False}
+    params = (await client[0].get(BASE + "parameters")).json()["data"]
+    assert "agent.temperature" not in params

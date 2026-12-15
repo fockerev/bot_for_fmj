@@ -35,7 +35,9 @@ class Meter(httpx.AsyncBaseTransport):
         await response.aread()
         if response.is_success:
             payload = response.json()
-            usage = payload.get("usage") or {}
+            usage = payload.get("usage") if isinstance(payload, dict) else None
+            if not isinstance(usage, dict):
+                return response
             inputs = usage.get("input_tokens", usage.get("prompt_tokens"))
             outputs = usage.get(
                 "output_tokens",

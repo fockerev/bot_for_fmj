@@ -200,3 +200,20 @@ async def test_rejected_explicit_search_stops_before_generation(tmp_path, monkey
     )
     assert "検索できません" in answer and tools == []
     repo.db.close()
+
+
+@pytest.mark.asyncio
+async def test_bad_usage_metadata_does_not_break_successful_response(tmp_path):
+    from bot.modules.gateway import Meter
+
+    repo = Repository(tmp_path)
+    svc = Usage(repo, AppConfig.load("bot/setting.yaml"))
+    payload = {"usage": "unknown", "output": "ok"}
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json=payload))
+    async with httpx.AsyncClient(
+        transport=Meter(transport, svc, "1", "r", "chat")
+    ) as client:
+        response = await client.post("https://example.org", json={"model": "test"})
+        assert response.json() == payload
+    assert svc.totals("1") == (0, 0)
+    repo.db.close()

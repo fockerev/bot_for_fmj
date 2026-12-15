@@ -92,12 +92,19 @@ def parameters(repo, config, g):
     ):
         key = f"models.{purpose}"
         origin = source(key)
+        if key in overrides and overrides[key] != resolved["models"][purpose]:
+            origin = "共通" if key in config.explicit else "既定"
         if (
             purpose != "embedding"
             and not overrides.get(key)
             and not config.options["models"][purpose]
         ):
-            origin = "共通" if purpose == "chat" else result["models.chat"]["source"]
+            origin = (
+                "共通"
+                if purpose == "chat"
+                or resolved["models"][purpose] != resolved["models"]["chat"]
+                else result["models.chat"]["source"]
+            )
         result[key] = {"value": resolved["models"][purpose], "source": origin}
     result["system_prompt"] = {
         "value": resolved["system_prompt"],
@@ -106,6 +113,10 @@ def parameters(repo, config, g):
         else "共通",
     }
     for attr in ("temperature", "max_tokens"):
+        if attr == "temperature" and not config.model_options.get(
+            resolved["models"]["chat"], {}
+        ).get("temperature", True):
+            continue
         result["agent." + attr] = {
             "value": getattr(config.agent, attr),
             "source": "共通",
