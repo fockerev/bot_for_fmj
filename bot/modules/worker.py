@@ -383,13 +383,17 @@ JSON配列のみを返す。各要素はsource_ids（同一人物のuser行のid
                     continue
                 self._store(g, c, authors[ids[0]], text, ids, category, "auto", expiry)
             r.run(
-                "INSERT INTO summaries VALUES(?,?,?,?,?,?)",
+                # Use source time so a delayed retry never replaces a more recent conversation.
+                """INSERT INTO summaries
+                SELECT ?,?,?,?,?,max(created_at) FROM messages
+                WHERE guild_id=? AND id IN (SELECT value FROM json_each(?))""",
                 g,
                 uid(),
                 c,
                 summary,
                 job["source_ids_json"],
-                r.now(),
+                g,
+                job["source_ids_json"],
             )
             r.run(
                 "UPDATE messages SET processed=1 WHERE guild_id=? AND id IN (SELECT value FROM json_each(?))",

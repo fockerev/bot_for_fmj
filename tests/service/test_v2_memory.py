@@ -372,7 +372,7 @@ async def test_failed_batch_does_not_block_new_turns(service, reset):
         m.clock[0] += delay
         await m.run_due()
     m.ai = original
-    turn(m, posts=("77",))
+    newer = turn(m, posts=("77",))
     await m.run_due()
     assert m.repo.scalar("select sum(processed) from messages") == 2
     m.clock[0] += 86399
@@ -385,3 +385,8 @@ async def test_failed_batch_does_not_block_new_turns(service, reset):
     await m.run_due()
     assert m.repo.scalar("select count(*) from summaries") == (0 if reset else 2)
     assert m.repo.scalar("select count(*) from messages where processed=0") == 0
+    if not reset:
+        sources = m.repo.scalar(
+            "select source_ids_json from summaries order by created_at desc limit 1"
+        )
+        assert newer in json.loads(sources)
