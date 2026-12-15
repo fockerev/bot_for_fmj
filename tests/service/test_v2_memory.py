@@ -390,3 +390,52 @@ async def test_failed_batch_does_not_block_new_turns(service, reset):
             "select source_ids_json from summaries order by created_at desc limit 1"
         )
         assert newer in json.loads(sources)
+
+
+async def test_manual_extraction_is_scoped_and_survives_new_turns(service):
+    m = service
+    mid = turn(m)
+    turn(m, c="4")
+    original = m.ai
+
+    async def extract(g, r, purpose, text):
+        if purpose == "memory_extraction":
+            return json.dumps([{"source_ids": [mid], "category": "preference", "text": "tea"}])
+        return await original(g, r, purpose, text)
+
+    m.ai = extract
+    assert m.trigger_extraction("9", "2") == 0
+    assert m.trigger_extraction("1", "2") == 2
+    assert m.trigger_extraction("1", "2") == 0
+    newer = turn(m)
+    await m.run_due()
+    assert m.repo.scalar("SELECT count(*) FROM summaries") == 1
+    assert m.repo.scalar("SELECT sum(processed) FROM messages") == 2
+    assert m.repo.scalar("SELECT processed FROM messages WHERE id=?", newer) == 0
+    assert m.repo.scalar("SELECT text FROM memories WHERE subject_id='3' AND channel_id='2'") == "tea"
+
+
+async def test_manual_extraction_drains_partial_batch_and_preserves_pairs(service):
+    m = service
+    m.config.batch = 3
+    for _ in range(5):
+        turn(m)
+    assert m.trigger_extraction("1", "2") == 10
+    await m.run_due()
+    assert m.repo.scalar("SELECT sum(processed) FROM messages") == 10
+    assert m.repo.scalar("SELECT count(*) FROM summaries") == 3
+    assert m.trigger_extraction("1", "2") == 0
+
+
+async def test_manual_extraction_respects_retry_delay(service):
+    m = service
+    turn(m)
+
+    async def fail(*args):
+        raise OSError
+
+    m.ai = fail
+    assert m.trigger_extraction("1", "2") == 2
+    await m.run_due()
+    assert m.trigger_extraction("1", "2") == 0
+    assert m.repo.scalar("SELECT due_at FROM background_jobs") == m.repo.now() + 60

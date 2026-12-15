@@ -37,6 +37,7 @@ class DiscordBot(commands.Bot):
 
         self.version = "2.0.0"
         self.background = []
+        self.worker_wakeup = asyncio.Event()
         self.repo = Repository(os.getenv("BOT_DATA_DIR") or BASE_DIR / "data")
         if os.getenv("IMPORT_LEGACY") == "1":
             self.repo.import_legacy("/legacy")
@@ -81,7 +82,11 @@ class DiscordBot(commands.Bot):
                 await self.memory.run_due()
             except Exception:
                 self.app_logger.exception("Background job failed")
-            await asyncio.sleep(60)
+            try:
+                await asyncio.wait_for(self.worker_wakeup.wait(), timeout=60)
+            except TimeoutError:
+                pass
+            self.worker_wakeup.clear()
 
     async def close(self):
         for task in self.background:

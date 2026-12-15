@@ -37,46 +37,67 @@ class Worker:
         if model:
             self._queue(g, None, "embedding", [key], self.repo.now(), model, version)
 
-    def schedule(self, g, c):
+    def trigger_extraction(self, g, c):
+        """Freeze pending turns into immediately due batches in one transaction."""
+        with self.repo.tx():
+            return self.schedule(g, c, immediate=True)
+
+    def schedule(self, g, c, *, immediate=False):
         if c == "legacy":
-            return
+            return 0
         r = self.repo
         cfg = self.config.effective(r, g)["memory"]
         limit = cfg["batch_messages"]
+        # due_at=0 reserves manual batches across refreshes, new turns and restarts.
         messages = r.rows(
             """SELECT m.id,t.request_id FROM messages m JOIN turns t USING(guild_id,request_id)
             WHERE m.guild_id=? AND m.channel_id=? AND m.processed=0 AND t.status='sent'
             AND m.id NOT IN (SELECT j.value FROM background_jobs b,json_each(b.source_ids_json) j
             WHERE b.guild_id=? AND b.kind='extract' AND b.revision=(SELECT revision FROM guilds WHERE guild_id=b.guild_id)
-            AND (b.status IN ('running','failed') OR (b.status='queued' AND b.attempts>0)))
+            AND (b.status IN ('running','failed') OR (b.status='queued' AND (b.attempts>0 OR b.due_at=0))))
             ORDER BY t.created_at,t.request_id,m.role DESC LIMIT ?""",
             g,
             c,
             g,
-            limit + 1,
+            -1 if immediate else limit + 1,
         )
         if not messages:
-            return
-        if len(messages) > limit and messages[-1][1] != messages[-2][1]:
-            messages.pop()
-        latest = r.scalar(
-            "SELECT max(sent_at) FROM turns WHERE guild_id=? AND channel_id=? AND status='sent'",
-            g,
-            c,
-        )
-        due = r.now() if len(messages) >= limit else (latest or 0) + cfg["idle_seconds"]
-        sources = [row[0] for row in messages]
+            return 0
+        # Never split a user message from its reply, even at an odd batch limit.
+        batches = [[]]
+        previous = None
+        for mid, request in messages:
+            if batches[-1] and len(batches[-1]) >= limit and request != previous:
+                if not immediate:
+                    break
+                batches.append([])
+            batches[-1].append(mid)
+            previous = request
+
         r.run(
-            """DELETE FROM background_jobs WHERE guild_id=? AND kind='extract' AND attempts=0 AND status IN ('queued','waiting')
-          AND (source_ids_json!=? OR revision!=?) AND json_extract(source_ids_json,'$[0]') IN
-          (SELECT id FROM messages WHERE guild_id=? AND channel_id=?)""",
+            """DELETE FROM background_jobs WHERE guild_id=? AND kind='extract'
+            AND attempts=0 AND status IN ('queued','waiting') AND due_at!=0
+            AND (? OR source_ids_json!=? OR revision!=?)
+            AND json_extract(source_ids_json,'$[0]') IN
+            (SELECT id FROM messages WHERE guild_id=? AND channel_id=?)""",
             g,
-            json.dumps(sources),
+            immediate,
+            json.dumps(batches[0]),
             r.revision(g),
             g,
             c,
         )
-        self._queue(g, c, "extract", sources, due)
+        due = 0 if immediate else r.now()
+        if not immediate and len(batches[0]) < limit:
+            latest = r.scalar(
+                "SELECT max(sent_at) FROM turns WHERE guild_id=? AND channel_id=? AND status='sent'",
+                g,
+                c,
+            )
+            due = (latest or 0) + cfg["idle_seconds"]
+        for sources in batches:
+            self._queue(g, c, "extract", sources, due)
+        return sum(map(len, batches))
 
     def queue_files(self, g, paths):
         for path in paths:

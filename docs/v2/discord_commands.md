@@ -9,6 +9,7 @@ P=Guildメンバー、M=現在のAdministratorまたは設定されたrole IDを
 |P|/search query|明示検索。空文字拒否|
 |P|/profile、/memory|本人かつK内の情報、後者は閲覧可能な共有事項もID付き表示|
 |P|/memory_add text [scope=channel]|本人の記憶。guild指定はMかつ公開条件を満たす場合のみ|
+|P|/memory_extract|現在のチャンネル・スレッドの未処理のBot対話を即時要約・記憶抽出のために予約。本人だけにBotの返信を含む対象メッセージ数を通知。処理済み・実行中・再試行待ちは除外|
 |P|/memory_forget id、/profile_reset|本人の指定記憶、または同一G内の本人記憶全件を忘却。共有事項の削除はMのみ|
 |M|/history_reset|現在Kの対話・画像・要約を消去しreset_beforeを設定。長期記憶は維持|
 |M|/memory_reset|当該Gの共有記憶だけを忘却|

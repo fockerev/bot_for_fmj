@@ -20,6 +20,7 @@ LEVELS = {
             "profile",
             "memory",
             "memory_add",
+            "memory_extract",
             "memory_forget",
             "profile_reset",
         ],
@@ -406,6 +407,13 @@ async def dispatch(ctx, name, **args):
             if not args["query"].strip():
                 raise ValueError
             return await bot.chat.search(ctx, args["query"])
+        elif name == "memory_extract":
+            count = bot.memory.trigger_extraction(g, c)
+            if count:
+                bot.worker_wakeup.set()
+                result = f"このチャンネルの対話履歴{count}件（Botの返信を含む）の要約と記憶抽出を予約しました。"
+            else:
+                result = "このチャンネルに新たに抽出できる対話履歴はありません。"
         elif name == "memory_add":
             shared = args.get("scope") == "guild"
             if args.get("scope", "channel") not in ("channel", "guild") or (
@@ -492,6 +500,12 @@ class Admin(commands.Cog):
     @app_commands.command()
     async def memory(self, interaction: discord.Interaction):
         await dispatch(await commands.Context.from_interaction(interaction), "memory")
+
+    @app_commands.command(description="このチャンネルの未処理の対話履歴から要約と記憶を作成します")
+    async def memory_extract(self, interaction: discord.Interaction):
+        await dispatch(
+            await commands.Context.from_interaction(interaction), "memory_extract"
+        )
 
     @app_commands.command()
     async def memory_add(

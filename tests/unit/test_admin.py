@@ -298,3 +298,35 @@ async def test_history_new_image_cancels_reset(ctx):
     )
     await view.children[0].callback(click)
     assert db.scalar("SELECT count(*) FROM attachments") == 1
+
+
+@pytest.mark.parametrize("level", range(3))
+@pytest.mark.parametrize("visible", [True, False])
+async def test_memory_extract_command(ctx, level, visible):
+    import asyncio
+
+    from bot.cogs.admin import dispatch
+    from bot.modules.memory_service import MemoryService
+
+    bot = ctx.bot
+    bot.worker_wakeup = asyncio.Event()
+    bot.memory = MemoryService(bot.repo, bot.app_config, None)
+    db = bot.repo
+    db.run("INSERT INTO turns VALUES('1','req','2','sent',?,?,NULL,NULL)", db.now(), db.now())
+    db.message("1", "2", "req", "user", "secret", db.now(), "3")
+    db.message("1", "2", "req", "assistant", "reply", db.now())
+    ctx.author.guild_permissions.administrator = level == 2
+    ctx.author.roles = [Obj(id=9)] if level == 1 else []
+    ctx.channel.permissions_for = lambda member: Obj(view_channel=visible)
+    await dispatch(ctx, "memory_extract")
+    text, options = ctx.replies[-1]
+    assert options["ephemeral"] and "secret" not in text
+    assert bot.worker_wakeup.is_set() == visible
+    if visible:
+        assert "2件" in text
+        await dispatch(ctx, "memory_extract")
+        assert "ありません" in ctx.replies[-1][0]
+        assert db.scalar("SELECT count(*) FROM background_jobs") == 1
+    else:
+        assert text == "この操作を実行できません"
+        assert db.scalar("SELECT count(*) FROM background_jobs") == 0
