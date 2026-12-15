@@ -28,6 +28,7 @@ def add_turn(repo, g, i, status="sent"):
 def setup(tmp_path):
     bot = SimpleNamespace(
         is_ready=lambda: True,
+        guild_ids=[1],
         guilds=[SimpleNamespace(id=i, name=str(i)) for i in (10, 1)],
         get_channel=lambda _: None,
     )
@@ -215,3 +216,35 @@ async def test_monitor_omits_disabled_temperature(client, setup):
     cfg.model_options[cfg.agent.model] = {"temperature": False}
     params = (await client[0].get(BASE + "parameters")).json()["data"]
     assert "agent.temperature" not in params
+
+
+async def test_register_guild_requires_owner_origin_and_membership(client, setup):
+    from unittest.mock import AsyncMock
+
+    bot, _, _ = setup
+    bot.register_guild = AsyncMock(return_value=True)
+    web, _ = client
+    headers = {"Origin": "http://localhost", "X-Monitor-Action": "register"}
+    endpoint = "/api/guilds/10/register"
+    assert 'id="register"' in (await web.get("/")).text
+    assert 'id="register"' not in (await web.get("/", auth=OPERATOR)).text
+    assert (await web.get("/api/guilds")).json()["data"][0]["registered"]
+    assert (await web.post(endpoint, headers=headers, auth=None)).status_code == 401
+    assert (await web.post(endpoint, headers=headers, auth=OPERATOR)).status_code == 403
+    for invalid in (
+        {"Origin": "http://localhost"},
+        {"X-Monitor-Action": "register"},
+        {**headers, "Origin": "https://example.org"},
+    ):
+        assert (await web.post(endpoint, headers=invalid)).status_code == 403
+    for value in ("0", "abc", "01", str(2**64)):
+        result = await web.post(f"/api/guilds/{value}/register", headers=headers)
+        assert result.status_code == 400
+    assert (await web.post("/api/guilds/22/register", headers=headers)).status_code == 404
+    bot.is_ready = lambda: False
+    assert (await web.post(endpoint, headers=headers)).status_code == 503
+    bot.register_guild.assert_not_awaited()
+    bot.is_ready = lambda: True
+    response = await web.post(endpoint, headers=headers)
+    assert response.json()["data"] == {"id": "10", "added": True}
+    bot.register_guild.assert_awaited_once_with(10)

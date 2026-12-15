@@ -42,3 +42,10 @@ details {margin-top:10px}
   h1 {width:100%}
   nav button {padding:7px;font-size:.9rem}
 }
+#registration {margin-top:18px}
+#registration summary {font-weight:600}
+#registration p {margin-top:10px;font-size:.9rem}
+#register {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+#guild-id {font:inherit;font-variant-numeric:tabular-nums;min-width:0;width:24ch;padding:8px 12px;border:1px solid light-dark(#9aabc4,#526887);border-radius:8px}
+#register button {background:var(--accent);color:white}
+#register button:disabled {opacity:.55;cursor:default}
