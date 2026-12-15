@@ -8,6 +8,7 @@ import re
 
 import numpy as np
 
+from .error_info import describe_error
 from .repository import uid
 
 log = logging.getLogger("bot_for_fmj")
@@ -132,8 +133,8 @@ class Worker:
                 for rel in json.loads(job["source_ids_json"]):
                     self._path(g, rel).unlink(missing_ok=True)
                 self._finish(job)
-            except (OSError, ValueError):
-                self._retry(job)
+            except (OSError, ValueError) as exc:
+                self._retry(job, exc)
 
     def _pending_images(self, g):
         return self.repo.rows(
@@ -201,13 +202,16 @@ class Worker:
             job["id"],
         )
 
-    def _retry(self, job):
+    def _retry(self, job, exc):
         n = job["attempts"]
         if n >= len(RETRIES):
             # Retain the original batch across restarts. New turns can progress independently.
             due = self.repo.now() + 86400 if job["kind"] == "extract" else 0
             self._finish(job, "failed", due, n + 1)
-            log.error("Memory job failed", extra={"guild_id": job["guild_id"]})
+            log.error(
+                "Memory job failed",
+                extra={"guild_id": job["guild_id"], "diagnostic": describe_error(exc), "error_type": type(exc).__name__},
+            )
         else:
             self._finish(job, "queued", self.repo.now() + RETRIES[n], n + 1)
 
@@ -258,8 +262,8 @@ class Worker:
                 if r.revision(g) == job["revision"]:
                     await self._perform(job)
                 self._finish(job)
-            except Exception:  # noqa: BLE001 - isolate failures between jobs
-                self._retry(job)
+            except Exception as exc:  # noqa: BLE001 - isolate failures between jobs
+                self._retry(job, exc)
             if r.revision(g) != job["revision"]:
                 self._refresh()
 

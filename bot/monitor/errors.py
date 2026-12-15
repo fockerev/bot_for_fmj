@@ -3,6 +3,11 @@ from collections import defaultdict, deque
 from itertools import count
 from pathlib import Path
 
+if __package__ == "bot.monitor":
+    from bot.modules.error_info import describe_error
+else:
+    from modules.error_info import describe_error
+
 
 class ErrorLog(logging.Handler):
     def __init__(self, limit):
@@ -27,16 +32,17 @@ class ErrorLog(logging.Handler):
                 }
             )
             tb = tb.tb_next
+        info = getattr(record, "diagnostic", None) or describe_error(exc)
         item = {
             "scope": "共通" if guild == "common" else "Guild",
             "created_at": record.created,
             "level": record.levelname,
             "module": record.module,
-            "type": kind.__name__ if kind else None,
+            "type": kind.__name__ if kind else getattr(record, "error_type", None),
             "stack": stack,
-            "cause": "通信がタイムアウトしました"
-            if isinstance(exc, TimeoutError)
-            else "詳細不明",
+            "http_status": info.status,
+            "error_code": info.code,
+            "cause": info.message,
         }
         self.records[guild].append((next(self.sequence), item))
 

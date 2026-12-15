@@ -137,7 +137,7 @@ class ConversationService:
 
         try:
             extra, images, warnings = await prepare(
-                text, attachments, reply_images, opt, vision
+                text, attachments, reply_images, opt, vision, g
             )
             if not extra and not text:
                 # Preserve validated bytes for the vision worker without asking

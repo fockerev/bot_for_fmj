@@ -184,3 +184,9 @@ async def test_vision_retry_keeps_validated_bytes(pages):
 
     _, images, warnings = await prepare("test", [BASE], [], OPTIONS, failed)
     assert images == [(raw, "image/png", None)] and warnings
+
+
+async def test_download_status_without_url(pages):
+    pages[BASE] = Response(status=404)
+    _, _, warnings = await prepare(BASE, [], [], OPTIONS, no_vision)
+    assert "HTTP 404" in warnings[0] and BASE not in warnings[0]

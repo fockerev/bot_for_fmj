@@ -13,6 +13,7 @@ from openai import AsyncOpenAI
 
 from .agent_service import AgentSettings, MCPServerSettings, MicrosoftAgentService
 from .chat_models import ChatContentPart, ChatMessage
+from .error_info import ErrorInfo, report_failure
 from .x_tools import XCategory, select_tool, tool_arguments
 
 
@@ -173,8 +174,14 @@ class Gateway:
                     cache[key] = result
                 else:
                     cache[key] = await self.x_search(adapter, query, category)
-            except Exception:
-                failures.append(kind + " を利用できませんでした。")
+            except Exception as exc:
+                if kind == "web_search" and not opts["tools"]["web_search"]:
+                    fallback = ErrorInfo("WEB_SEARCH_DISABLED", "Web検索は無効です。")
+                elif kind == "web_search":
+                    fallback = ErrorInfo("WEB_SEARCH_FAILED", "Web検索結果を取得できませんでした。")
+                else:
+                    fallback = ErrorInfo("X_SEARCH_FAILED", "X検索結果を取得できませんでした。")
+                failures.append(report_failure(g, kind, exc, fallback))
             return cache[key]
 
         @tool

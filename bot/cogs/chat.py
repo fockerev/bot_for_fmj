@@ -6,6 +6,11 @@ from discord.ext import commands
 
 from .admin import confirm_forget
 
+if __package__ == "bot.cogs":
+    from bot.modules.error_info import describe_error
+else:
+    from modules.error_info import describe_error
+
 
 def split_discord_message(text: str, limit: int = 1900) -> list[str]:
     if not text:
@@ -66,12 +71,12 @@ class ChatCog(commands.Cog):
                 allowed=allowed,
                 kind="thread" if isinstance(ctx.channel, discord.Thread) else "channel",
             )
-        except Exception:
+        except Exception as exc:
             self.bot.app_logger.exception(
                 "Search failed", extra={"guild_id": str(ctx.guild.id)}
             )
             if allowed():
-                await ctx.send("検索できませんでした。設定を確認してください。")
+                await send(f"検索に失敗しました。{describe_error(exc)}")
 
     @staticmethod
     def can_send(channel, member):
@@ -241,13 +246,16 @@ class ChatCog(commands.Cog):
                         started=started,
                     )
             except (discord.HTTPException, PermissionError) as exc:
-                self.bot.app_logger.warning("Chat denied", extra={"guild_id": g})
+                self.bot.app_logger.warning(
+                    "Chat denied",
+                    extra={"guild_id": g, "diagnostic": describe_error(exc), "error_type": type(exc).__name__},
+                )
                 if isinstance(exc, PermissionError) and allowed():
-                    await send("権限とモデル設定を確認してください。")
-            except Exception:
+                    await send(str(describe_error(exc)))
+            except Exception as exc:
                 self.bot.app_logger.exception("Chat failed", extra={"guild_id": g})
                 if allowed():
-                    await send("処理に失敗しました。入力を確認してください。")
+                    await send(f"応答に失敗しました。{describe_error(exc)}")
 
 
 async def setup(bot):
