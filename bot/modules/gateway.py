@@ -262,12 +262,16 @@ class Gateway:
                 )
                 if server.approval_mode != "never_require":
                     raise ValueError("approval")
-                return str(
-                    await mcp.call_tool(
-                        fn.name,
-                        query=query,
-                        max_results=max(10, self.config.mcp.search_result_limit),
-                    )
-                )[:12000]
+                result = await mcp.call_tool(
+                    fn.name,
+                    query=query,
+                    max_results=max(10, self.config.mcp.search_result_limit),
+                )
+                if isinstance(result, str):
+                    return result[:12000]
+                text = "\n".join(part.text for part in result if part.type == "text" and part.text)
+                if not text:
+                    raise ValueError("X MCP returned no text")
+                return text[:12000]
         finally:
             await adapter._close_mcp_http_clients([mcp])
