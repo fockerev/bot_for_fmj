@@ -1,0 +1,11 @@
+services:
+  bot:
+    environment:
+      IMPORT_LEGACY: "1"
+    volumes:
+      - type: bind
+        source: ${LEGACY_DIR:?Set LEGACY_DIR to the backup directory}
+        target: /legacy
+        read_only: true
+        bind:
+          create_host_path: false

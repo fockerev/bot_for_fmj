@@ -1,5 +1,20 @@
-discord.py==2.3.2
-openai==1.74.0
-python-dotenv==1.1.0
-PyYAML==6.0.2
-urlextract==1.9.0
+discord.py>=2.6,<3
+audioop-lts
+agent-framework-core==1.27.0
+python-dotenv>=1,<2
+PyYAML==6.0.3
+pytest
+pytest-asyncio
+agent-framework-openai==1.18.2
+mcp>=2.2,<3
+tenacity>=9.1.4,<10  # Agent Framework MCP subscription recovery
+httpx
+numpy
+fastapi
+uvicorn>=0.57
+argon2-cffi
+psutil
+jinja2
+pillow
+aiohttp
+yarl

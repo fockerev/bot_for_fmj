@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ja" data-theme="{{ settings.default_theme }}" data-interval="{{ settings.refresh_interval_seconds }}">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FMJ モニター</title>
+<link rel="stylesheet" href="/monitor.css">
+<script defer src="/monitor.js"></script>
+<header><h1>FMJ モニター</h1>
+<select id="guild" aria-label="サーバー"></select>
+<span id="last">最終更新 —</span>
+<button id="refresh">更新</button>
+<select id="theme" aria-label="テーマ"><option value="system">端末に合わせる</option><option value="light">ライト</option><option value="dark">ダーク</option></select>
+</header>
+<nav>
+<button data-tab="overview" aria-pressed="true">概要</button>
+<button data-tab="parameters">設定値</button>
+{% if owner %}<button data-tab="history">対話履歴</button>{% endif %}
+<button data-tab="errors">エラー</button>
+</nav>
+<main aria-live="polite"></main>
+</html>

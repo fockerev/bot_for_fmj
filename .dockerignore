@@ -1,0 +1,10 @@
+
+**/data/
+**/__pycache__/
+**/*.log
+.git
+.env
+
+**/cli-data/
+**/.env*
+**/logs/

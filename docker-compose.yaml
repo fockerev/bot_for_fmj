@@ -1,11 +1,35 @@
 services:
   bot:
-    build: 
+    build:
       context: .
+      dockerfile: dockerfile
       network: host
+      args:
+        INSTALL_NODE: ${INSTALL_NODE:-false}
     environment:
-      TZ: Asia/Tokyo
-      BOT_PREFIX: /
-      DISCORD_BOT_TOKEN: YOUR_TOKEN
-      OPENAI_API_KEY: YOUR_TOKEN
-      GUILD_ID: YOUR_SERVER_ID
+      BOT_MONITOR_CONTAINER: "1"
+      MONITOR_PORT: ${MONITOR_PORT:-8080}
+      MONITOR_OWNER_HASH: ${MONITOR_OWNER_HASH:-}
+      MONITOR_OPERATOR_HASH: ${MONITOR_OPERATOR_HASH:-}
+      TZ: ${TZ:-Asia/Tokyo}
+      BOT_PREFIX: ${BOT_PREFIX:-/}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GUILD_ID: "${GUILD_ID:-}"
+      X_CLIENT_ID: ${X_CLIENT_ID:-}
+      X_CLIENT_SECRET: ${X_CLIENT_SECRET:-}
+      X_BEARER_TOKEN: ${X_BEARER_TOKEN:-}
+      X_REDIRECT_URI: ${X_REDIRECT_URI:-http://localhost:8080/callback}
+    ports:
+      - "127.0.0.1:${MONITOR_PORT:-8080}:${MONITOR_PORT:-8080}"
+    volumes:
+      - type: volume
+        source: bot-data
+        target: /app/data
+        volume:
+          nocopy: true
+      - xurl-cache:/root/.xurl
+
+volumes:
+  xurl-cache:
+  bot-data:

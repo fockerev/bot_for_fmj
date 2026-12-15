@@ -1,0 +1,217 @@
+import asyncio
+import logging
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from bot.modules.config import AppConfig
+from bot.modules.repository import Repository
+
+OWNER = ("owner", "owner-pass")
+OPERATOR = ("operator", "operator-pass")
+BASE = "/api/guilds/1/"
+
+
+def add_turn(repo, g, i, status="sent"):
+    repo.ensure(g, "42")
+    repo.run(
+        "INSERT INTO turns VALUES(?,?,?,?,?,?,NULL,NULL)", g, str(i), "42", status, i, i
+    )
+    mid = repo.message(g, "42", str(i), "user", f"<secret-{g}-{i}>", i)
+    repo.message(g, "42", str(i), "assistant", "reply", i)
+    return mid
+
+
+@pytest.fixture
+def setup(tmp_path):
+    bot = SimpleNamespace(
+        is_ready=lambda: True,
+        guilds=[SimpleNamespace(id=i, name=str(i)) for i in (10, 1)],
+        get_channel=lambda _: None,
+    )
+    config = AppConfig.load(Path("bot/setting.yaml"))
+    repo = Repository(tmp_path)
+    yield bot, repo, config
+    repo.db.close()
+
+
+async def test_m01_no_listener_without_opt_in_and_hashes(setup, monkeypatch):
+    from bot.monitor import run_monitor
+
+    monkeypatch.delenv("MONITOR_OWNER_HASH", raising=False)
+    await asyncio.wait_for(run_monitor(*setup), 1)
+    setup[2].options["monitor"]["enabled"] = True
+    await asyncio.wait_for(run_monitor(*setup), 1)
+
+
+@pytest.fixture
+async def client(setup, monkeypatch):
+    from argon2 import PasswordHasher
+
+    from bot.monitor import create_app
+
+    hasher = PasswordHasher(time_cost=1, memory_cost=1024)
+    for name, password in (OWNER, OPERATOR):
+        monkeypatch.setenv(f"MONITOR_{name.upper()}_HASH", hasher.hash(password))
+    app = create_app(*setup)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://localhost", auth=OWNER
+    ) as web:
+        yield web, app.state.errors
+
+
+async def test_m02_history_guard(client, setup):
+    web, _ = client
+    add_turn(setup[1], "1", 1)
+    history = BASE + "history"
+    assert (await web.get(history, auth=None)).status_code == 401
+    assert (await web.get(history, auth=OPERATOR)).status_code == 403
+    assert "<secret-1-1>" in (await web.get(history)).text
+    for path in (
+        "/",
+        "/api/guilds",
+        BASE + "overview",
+        BASE + "parameters",
+        BASE + "errors",
+    ):
+        response = await web.get(path, auth=OPERATOR)
+        assert response.status_code == 200
+        assert "対話履歴" not in response.text and "<secret-" not in response.text
+        assert response.headers["cache-control"] == "no-store"
+    assert (await web.get("/api/guilds/2/history")).status_code == 404
+    setup[0].is_ready = lambda: False
+    assert (await web.get(history)).status_code == 503
+
+
+async def test_m03_m04_history_selection_and_usage(client, setup):
+    web, _ = client
+    repo = setup[1]
+    for i in range(101):
+        mid = add_turn(repo, "1", i)
+    add_turn(repo, "1", 101, "failed")
+    add_turn(repo, "1", 102)
+    repo.run("DELETE FROM messages WHERE request_id='102' AND role='user'")
+    add_turn(repo, "10", 100)
+    for i, g, n, m in [(1, "1", 10, 3), (2, "1", 20, 4), (3, "10", 100, 70)]:
+        repo.run(
+            "INSERT INTO token_usage VALUES(?,?,'100','chat','model','2026-01',?,?,0,0,'settled','1',100)",
+            g,
+            str(i),
+            n,
+            m,
+        )
+    for _ in range(2):
+        repo.image("1", mid, b"data", "image/png", None, 100)
+    rows = (await web.get(BASE + "history")).json()["data"]
+    assert [row["user"] for row in rows] == [
+        f"<secret-1-{i}>" for i in range(100, 0, -1)
+    ]
+    assert rows[0]["attachments"] == 2
+    assert rows[0]["input_tokens"] == 30
+    assert rows[0]["output_tokens"] == 7
+    assert rows[1]["input_tokens"] is None
+    assert rows[1]["response_ms"] is None
+    overview = (await web.get(BASE + "overview")).json()["data"]
+    assert overview["image_bytes"] == 8
+    repo.run("update attachments set relative_path=NULL")
+    assert (await web.get(BASE + "overview")).json()["data"]["image_bytes"] == 0
+
+
+async def test_m05_error_isolation_and_sources(client, setup):
+    web, errors = client
+    repo = setup[1]
+    repo.ensure("1")
+    repo.run(
+        """UPDATE guild_settings SET overrides_json='{"models.chat":"gpt-4.1-mini"}'"""
+    )
+    result = (await web.get(BASE + "parameters")).json()["data"]
+    assert result["models.chat"] == {"value": "gpt-4.1-mini", "source": "Guild"}
+    logger = logging.getLogger("test")
+    logger.addHandler(errors)
+    logger.warning("secret")
+    for g in (None, 1, 10):
+        try:
+            raise TimeoutError("secret")
+        except TimeoutError:
+            logger.exception("secret", extra={"guild_id": g})
+    logger.removeHandler(errors)
+    result = await web.get(BASE + "errors", auth=OPERATOR)
+    assert "secret" not in result.text
+    rows = result.json()["data"]
+    assert len(rows) == 2 and rows[0]["type"] == "TimeoutError"
+    assert rows[0]["stack"][0]["file"] == "test_monitor.py"
+
+
+async def test_m06_rejections(client, setup):
+    web, _ = client
+    for path in (
+        "/",
+        "/api/guilds",
+        *(BASE + tab for tab in ("overview", "parameters", "history", "errors")),
+    ):
+        assert (await web.post(path)).status_code == 405
+    for headers in ({"Host": "example.org"}, {"Origin": "https://example.org"}):
+        assert (await web.get("/", headers=headers)).status_code == 403
+    assert (await web.get("/docs")).status_code == 404
+    setup[1].path = setup[1].root / "missing.db"
+    result = await web.get(BASE + "history")
+    assert result.status_code == 503
+    assert not setup[1].path.exists()
+
+
+async def test_distinct_passwords_required_even_with_different_salts(
+    setup, client, monkeypatch
+):
+    from argon2 import PasswordHasher
+    from httpx import ASGITransport, AsyncClient
+
+    from bot.monitor import create_app
+
+    monkeypatch.setenv(
+        "MONITOR_OPERATOR_HASH",
+        PasswordHasher(time_cost=1, memory_cost=1024).hash(OWNER[1]),
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(*setup)), base_url="http://localhost"
+    ) as web:
+        assert (await web.get("/", auth=OWNER)).status_code == 401
+
+
+async def test_m01_loopback_startup_and_shutdown(setup, client, monkeypatch):
+    from bot.monitor import MonitorServer, run_monitor
+
+    setup[2].options["monitor"].update(enabled=True, port=0)
+    listening = asyncio.get_running_loop().create_future()
+    start = MonitorServer.startup
+    monkeypatch.delenv("BOT_MONITOR_CONTAINER", raising=False)
+    hosts = []
+
+    async def loopback(server, sockets=None):
+        hosts.append(server.config.host)
+        server.config.host = "127.0.0.1"
+        await start(server, sockets)
+        listening.set_result(server.servers[0])
+
+    monkeypatch.setattr(MonitorServer, "startup", loopback)
+    task = asyncio.create_task(run_monitor(*setup))
+    try:
+        server = await asyncio.wait_for(listening, 3)
+        assert hosts == ["127.0.0.1"]
+        port = server.sockets[0].getsockname()[1]
+        async with httpx.AsyncClient(trust_env=False) as web:
+            response = await web.get(f"http://127.0.0.1:{port}/", auth=OWNER)
+            assert response.status_code == 200
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 3)
+    assert not server.is_serving()
+
+
+async def test_monitor_omits_disabled_temperature(client, setup):
+    cfg = setup[2]
+    cfg.model_options[cfg.agent.model] = {"temperature": False}
+    params = (await client[0].get(BASE + "parameters")).json()["data"]
+    assert "agent.temperature" not in params
