@@ -191,3 +191,38 @@ async def test_reply_to_split_answer_uses_complete_saved_text_once(tmp_path):
     assert str(model.calls[-1]).count("full answer") == 1
     assert "fragment" not in str(model.calls[-1])
     db.db.close()
+
+
+async def test_channel_lock_includes_send_but_not_other_channels(tmp_path):
+    import asyncio
+
+    from bot.modules.conversation_service import ConversationService
+
+    cfg = AppConfig.load("bot/setting.yaml")
+    db = Repository(tmp_path)
+    model = Model()
+    svc = ConversationService(db, cfg, MemoryService(db, cfg, model), model)
+    started, release = asyncio.Event(), asyncio.Event()
+    delivered = []
+
+    async def request(c, r):
+        async def send(text):
+            if r == "1":
+                started.set()
+                await release.wait()
+            delivered.append(r)
+            return [str(int(r) + 10)]
+
+        await svc.ask("1", c, "3", r, "user", r, send)
+
+    async with asyncio.timeout(5):
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(request("1", "1"))
+            await started.wait()
+            tasks.create_task(request("1", "2"))
+            await asyncio.sleep(0)
+            await request("2", "3")
+            assert delivered == ["3"]
+            release.set()
+    assert delivered == ["3", "1", "2"]
+    db.db.close()

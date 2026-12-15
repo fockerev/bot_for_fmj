@@ -55,7 +55,7 @@ async def run(args):
             memory.reset_history(g, c)
             print("history reset")
         elif args.show_history:
-            for row in svc.history(g, c, 100):
+            for row in db.history(g, c, 100):
                 print(row["role"], row["text"])
         elif args.text or args.image_url:
 

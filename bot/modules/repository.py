@@ -97,6 +97,17 @@ class Repository:
     def bump(self, g):
         self.run("UPDATE guilds SET revision=revision+1 WHERE guild_id=?", g)
 
+    def history(self, g, c, n):
+        return self.rows(
+            """SELECT m.*,(SELECT group_concat(description) FROM attachments WHERE guild_id=m.guild_id AND message_id=m.id) AS images
+     FROM messages m JOIN turns t USING(guild_id,request_id)
+     WHERE m.guild_id=? AND m.channel_id=? AND status='sent'
+     ORDER BY t.created_at DESC,t.request_id DESC,m.role LIMIT ?""",
+            g,
+            c,
+            n,
+        )[::-1]
+
     def message(
         self, g, c, r, role, text, ts, user=None, name=None, posts=(), reply=None
     ):
