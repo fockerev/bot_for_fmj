@@ -87,3 +87,19 @@ def test_rollback_files(tmp_path):
         db.import_legacy(old.parent)
     assert not list(tmp_path.glob("attachments/*/*"))
     db.db.close()
+
+
+def test_image_rollback_removes_only_new_files(tmp_path):
+    db = Repository(tmp_path)
+    db.ensure("1", "2")
+    db.run("insert into turns values('1','3','2','sent',1,1,1,null)")
+    mid = db.message("1", "2", "3", "user", "img", 1, "4")
+    db.image("1", mid, b"keep", "image/png", "desc", 1)
+    with pytest.raises(RuntimeError):
+        with db.tx():
+            db.image("1", mid, b"drop", "image/png", "desc", 2)
+            raise RuntimeError
+    assert [p.read_bytes() for p in (tmp_path / "attachments" / "1").iterdir()] == [
+        b"keep"
+    ]
+    db.db.close()

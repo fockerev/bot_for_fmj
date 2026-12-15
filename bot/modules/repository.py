@@ -6,7 +6,7 @@ import json
 import sqlite3
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -20,6 +20,7 @@ def uid():
 
 class Repository:
     def __init__(self, root, clock=time.time):
+        self._rollback = None
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / "bot.db"
@@ -68,12 +69,17 @@ class Repository:
     @contextmanager
     def tx(self):
         self.run("BEGIN IMMEDIATE")
-        try:
-            yield
-            self.db.commit()
-        except BaseException:
-            self.db.rollback()
-            raise
+        with ExitStack() as rollback:
+            self._rollback = rollback
+            try:
+                yield
+                self.db.commit()
+                rollback.pop_all()
+            except BaseException:
+                self.db.rollback()
+                raise
+            finally:
+                self._rollback = None
 
     def ensure(self, g, c=None, kind="channel"):
         self.run(
@@ -121,20 +127,26 @@ class Repository:
         if path.resolve() != self.root.resolve() / rel:
             raise ValueError("Invalid path")
         temp = path.with_suffix(".tmp")
-        temp.write_bytes(data)
-        temp.replace(path)
-        self.run(
-            "INSERT INTO attachments VALUES(?,?,?,?,?,?,?,?,?)",
-            g,
-            aid,
-            mid,
-            str(rel),
-            mime,
-            len(data),
-            hashlib.sha256(data).hexdigest(),
-            description,
-            ts,
-        )
+        with ExitStack() as cleanup:
+            cleanup.callback(temp.unlink, missing_ok=True)
+            temp.write_bytes(data)
+            temp.replace(path)
+            cleanup.callback(path.unlink, missing_ok=True)
+            self.run(
+                "INSERT INTO attachments VALUES(?,?,?,?,?,?,?,?,?)",
+                g,
+                aid,
+                mid,
+                str(rel),
+                mime,
+                len(data),
+                hashlib.sha256(data).hexdigest(),
+                description,
+                ts,
+            )
+            if self._rollback is not None:
+                self._rollback.callback(path.unlink, missing_ok=True)
+            cleanup.pop_all()
 
     def cleanup_files(self):
         referenced = {r[0] for r in self.rows("SELECT relative_path FROM attachments")}
