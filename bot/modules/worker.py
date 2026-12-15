@@ -47,7 +47,8 @@ class Worker:
             """SELECT m.id,t.request_id FROM messages m JOIN turns t USING(guild_id,request_id)
             WHERE m.guild_id=? AND m.channel_id=? AND m.processed=0 AND t.status='sent'
             AND m.id NOT IN (SELECT j.value FROM background_jobs b,json_each(b.source_ids_json) j
-            WHERE b.guild_id=? AND b.status='running' AND b.kind='extract')
+            WHERE b.guild_id=? AND b.kind='extract' AND b.revision=(SELECT revision FROM guilds WHERE guild_id=b.guild_id)
+            AND (b.status IN ('running','failed') OR (b.status='queued' AND b.attempts>0)))
             ORDER BY t.created_at,t.request_id,m.role DESC LIMIT ?""",
             g,
             c,
@@ -66,7 +67,7 @@ class Worker:
         due = r.now() if len(messages) >= limit else (latest or 0) + cfg["idle_seconds"]
         sources = [row[0] for row in messages]
         r.run(
-            """DELETE FROM background_jobs WHERE guild_id=? AND kind='extract' AND status IN ('queued','waiting')
+            """DELETE FROM background_jobs WHERE guild_id=? AND kind='extract' AND attempts=0 AND status IN ('queued','waiting')
           AND (source_ids_json!=? OR revision!=?) AND json_extract(source_ids_json,'$[0]') IN
           (SELECT id FROM messages WHERE guild_id=? AND channel_id=?)""",
             g,
@@ -181,8 +182,10 @@ class Worker:
 
     def _retry(self, job):
         n = job["attempts"]
-        if n == len(RETRIES):
-            self._finish(job, "failed", 0, n + 1)
+        if n >= len(RETRIES):
+            # Retain the original batch across restarts. New turns can progress independently.
+            due = self.repo.now() + 86400 if job["kind"] == "extract" else 0
+            self._finish(job, "failed", due, n + 1)
             log.error("Memory job failed", extra={"guild_id": job["guild_id"]})
         else:
             self._finish(job, "queued", self.repo.now() + RETRIES[n], n + 1)
@@ -221,7 +224,8 @@ class Worker:
         while True:
             rows = r.rows(
                 """SELECT * FROM background_jobs WHERE kind IN ('extract','embedding','vision')
-              AND status='queued' AND due_at<=? ORDER BY due_at,rowid LIMIT 1""",
+              AND (status='queued' OR (status='failed' AND kind='extract'))
+              AND due_at<=? ORDER BY due_at,rowid LIMIT 1""",
                 r.now(),
             )
             if not rows:

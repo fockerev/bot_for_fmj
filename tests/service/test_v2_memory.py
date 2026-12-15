@@ -355,3 +355,33 @@ async def test_failed_turn_expires_without_summarizing_or_retrying_image(service
     service.cleanup()
     assert db.scalar("select count(*) from turns") == 0
     assert not db.scalar("select count(*) from summaries")
+
+
+@pytest.mark.parametrize("reset", [True, False])
+async def test_failed_batch_does_not_block_new_turns(service, reset):
+    m = service
+    m.config.batch = 2
+    turn(m)
+    original = m.ai
+
+    async def fail(*args):
+        raise OSError
+
+    m.ai = fail
+    for delay in (0, 60, 300, 1800):
+        m.clock[0] += delay
+        await m.run_due()
+    m.ai = original
+    turn(m, posts=("77",))
+    await m.run_due()
+    assert m.repo.scalar("select sum(processed) from messages") == 2
+    m.clock[0] += 86399
+    await m.run_due()
+    assert m.repo.scalar("select count(*) from summaries") == 1
+    if reset:
+        m.reset_history("1", "2")
+    m.clock[0] += 1
+    await m.run_due()
+    await m.run_due()
+    assert m.repo.scalar("select count(*) from summaries") == (0 if reset else 2)
+    assert m.repo.scalar("select count(*) from messages where processed=0") == 0
