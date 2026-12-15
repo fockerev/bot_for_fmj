@@ -20,6 +20,7 @@ from jinja2 import Environment, FileSystemLoader
 
 from .errors import ErrorLog
 from .read import read
+from .settings import editor, save_settings
 
 ROOT = Path(__file__).parent
 LOGGER = logging.getLogger("bot_for_fmj")
@@ -125,13 +126,12 @@ def create_app(bot, repo, config):
                 if await asyncio.to_thread(verify, hashes[other], password):
                     return failure(401)
                 distinct = True
-        if request.method == "POST" and re.fullmatch(
-            r"/api/guilds/[^/]+/register", request.url.path
-        ):
+        action = re.fullmatch(r"/api/guilds/[^/]+/(register|settings)", request.url.path)
+        if request.method == "POST" and action:
             if (
                 role != "owner"
                 or request.headers.get("origin") != f"http://{host}"
-                or request.headers.get("x-monitor-action") != "register"
+                or request.headers.get("x-monitor-action") != action[1]
             ):
                 return failure(403)
         elif request.method != "GET":
@@ -196,6 +196,32 @@ def create_app(bot, repo, config):
             LOGGER.warning("Guild command sync failed", extra={"guild_id": g})
             return failure(502)
         return success({"id": g, "added": added})
+
+    @app.api_route("/api/guilds/{g}/settings", methods=["GET", "POST"])
+    async def guild_settings(request: Request, g: str):
+        if request.state.role != "owner":
+            return failure(403)
+        payload = None
+        if request.method == "POST":
+            if request.headers.get("content-type", "").split(";")[0] != "application/json":
+                return failure(415)
+            try:
+                payload = await request.json()
+            except ValueError:
+                return failure(400)
+        if not bot.is_ready():
+            return failure(503)
+        if not any(str(x.id) == g for x in bot.guilds):
+            return failure(404)
+        if request.method == "GET":
+            return success(editor(repo, config, g))
+        try:
+            if not save_settings(repo, config, g, payload):
+                return failure(409)
+        except ValueError:
+            return failure(400)
+        bot.chat.reset(g)
+        return success({"saved": True})
 
     @app.get("/api/guilds/{g}/{tab}")
     async def details(request: Request, g: str, tab: str):

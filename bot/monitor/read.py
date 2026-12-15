@@ -112,21 +112,21 @@ def parameters(repo, config, g):
         if repo.scalar("SELECT 1 FROM characters WHERE guild_id=?", g)
         else "共通",
     }
-    for purpose, limit in config.output_limits.items():
-        result[f"output_limits.{purpose}"] = {"value": limit, "source": "共通"}
+    for purpose, limit in resolved["output_limits"].items():
+        key = f"output_limits.{purpose}"
+        result[key] = {"value": limit, "source": "Guild" if key in overrides else "共通"}
     for attr in ("temperature", "max_tokens"):
         if attr == "temperature" and not config.model_options.get(
             resolved["models"]["chat"], {}
         ).get("temperature", True):
             continue
         result["agent." + attr] = {
-            "value": getattr(config.agent, attr),
-            "source": "共通",
+            "value": resolved["agent"].get(attr, getattr(config.agent, attr)),
+            "source": "Guild" if "agent." + attr in overrides else "共通",
         }
     result["x_mcp"] = {
-        "value": config.mcp.enabled
-        and any(s.name == "xapi" for s in config.mcp.servers),
-        "source": "共通",
+        "value": resolved["x_mcp"],
+        "source": "Guild" if "x_mcp" in overrides else "共通",
     }
     return result
 

@@ -30,5 +30,16 @@
 {% if owner %}<button data-tab="history">対話履歴</button>{% endif %}
 <button data-tab="errors">エラー</button>
 </nav>
+{% if owner %}
+<aside id="edit-bar" hidden><button id="edit">サーバー設定を編集</button> <span role="status"></span></aside>
+<dialog id="editor" aria-labelledby="edit-title">
+<form id="settings">
+<h2 id="edit-title"></h2>
+<p>変更した項目だけを保存します。「継承に戻す」でサーバー固有の設定を解除できます。</p>
+<section id="fields"></section>
+<footer><p role="status"></p><button type="button" id="cancel">キャンセル</button><button type="submit" disabled>保存</button></footer>
+</form>
+</dialog>
+{% endif %}
 <main aria-live="polite"></main>
 </html>
