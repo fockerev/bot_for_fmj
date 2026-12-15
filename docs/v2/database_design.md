@@ -4,7 +4,7 @@ Composeの名前付きVolume bot-data を /app/data にマウント。xurl-cache
 
 ## 論理スキーマ v1
 
-下表の G は guild_id、K は G,channel_id、U は G,user_id の展開形。Discord IDは10進TEXT、内部idはUUID文字列、時刻はUTC Unix秒INTEGER、金額はINTEGER microUSD、JSONは検証済みTEXT、? のみNULL可。PKの全列はNOT NULL。全子行は同一Gの親に複合外部キーを設定。索引やジョブIDだけでGuildを越えて取得しない。
+下表の G は guild_id、K は G,channel_id、U は G,user_id の展開形。Discord IDは10進TEXT、内部idはUUID文字列、時刻はUTC Unix秒INTEGER、JSONは検証済みTEXT、? のみNULL可。PKの全列はNOT NULL。全子行は同一Gの親に複合外部キーを設定。索引やジョブIDだけでGuildを越えて取得しない。
 
 |表|PK|その他の列と制約|
 |---|---|---|
@@ -22,8 +22,8 @@ Composeの名前付きVolume bot-data を /app/data にマウント。xurl-cache
 |memory_sources|G,memory_id,source_id|原文削除後も内部IDを保持するためsource_idは外部キー対象外|
 |embeddings|G,memory_id,model|version, dimensions, vector（little-endian float32 BLOB）|
 |background_jobs|G,id|kind, dedupe_key, source_ids_json, revision, status, due_at, attempts, UNIQUE(G,kind,dedupe_key)|
-|token_usage|G,call_id|request_id, purpose, model, month, input_tokens?, output_tokens?, reserved, actual?, status, price_version, created_at|
-|alerts|scope_key,month,threshold|sent_at?。scope_keyはglobalまたはguild ID|
+|token_usage|G,call_id|request_id, purpose, model, month, input_tokens?, output_tokens?, status, 旧互換用のreserved?・actual?・price_version?, created_at|
+|alerts|scope_key,month,threshold|旧互換用。新規記録なし|
 |excluded_posts|G,discord_id|excluded_at。削除したDiscord投稿の再取得抑止|
 |imports|source_path|sha256, imported_at, counts_json。運用専用|
 

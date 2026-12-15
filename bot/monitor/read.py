@@ -74,7 +74,6 @@ def parameters(repo, config, g):
         "conversation.continuation.max_turns memory.idle_seconds memory.batch_messages "
         "memory.retrieval_limit memory.history_days memory.image_days tools.web_search "
         "tools.url_reader tools.max_images tools.max_search_calls tools.max_image_bytes "
-        "usage.guild_limit_usd usage.global_limit_usd usage.thresholds"
     )
     result = {}
     for key in fields.split():
@@ -122,15 +121,7 @@ def parameters(repo, config, g):
 def overview(repo, config, g):
     now = datetime.fromtimestamp(repo.now(), timezone(timedelta(hours=9)))
     usage = Usage(repo, config)
-    month = now.strftime("%Y-%m")
-    settled = repo.scalar(
-        "SELECT coalesce(sum(actual),0) FROM token_usage WHERE month=? AND guild_id=? AND status='settled'",
-        month,
-        g,
-    )
-    spent = usage.spent(g, month)
-    limit = usage.limit(g)
-    global_limit = usage.limit("global")
+    inputs, outputs = usage.totals(g)
     images = size = 0
     root = repo.root.resolve()
     for (rel,) in repo.run(
@@ -162,11 +153,8 @@ def overview(repo, config, g):
             g,
             now.replace(hour=0, minute=0, second=0).timestamp(),
         ),
-        "settled_usd": settled / 1e6,
-        "pending_usd": (spent - settled) / 1e6,
-        "remaining_usd": None if limit is None else (limit - spent) / 1e6,
-        "global_stopped": global_limit is None
-        or usage.spent("global", month) >= global_limit,
+        "monthly_input_tokens": inputs,
+        "monthly_output_tokens": outputs,
         "memories": repo.scalar("SELECT count(*) FROM memories WHERE guild_id=?", g),
         "images": images,
         "image_bytes": size,

@@ -32,10 +32,6 @@ def ctx(tmp_path):
         replies.append((text, kwargs))
 
     cfg = AppConfig.load("bot/setting.yaml")
-    cfg.prices = {
-        "gpt-4.1": {"purposes": list(cfg.options["models"])},
-        "text-embedding-3-small": {"purposes": ["embedding"]},
-    }
     bot = Obj(
         repo=db,
         app_config=cfg,
@@ -77,7 +73,6 @@ def ctx(tmp_path):
         ),
         ("config_set", {"key": "tools.web_search", "value": "false"}, 1),
         ("usage", {}, 1),
-        ("budget", {"usd": "2.4"}, 2),
         ("admin_role", {"action": "add", "role": Obj(id=8)}, 2),
         ("guild_purge", {}, 2),
     ],
@@ -97,7 +92,7 @@ async def test_t20(ctx, level, name, args, minimum):
         assert text != "この操作を実行できません"
         if name in ("memory", "profile", "config"):
             assert "private" not in text and "secret" not in text
-        if name in ("budget", "chara", "config_set", "config_set_model", "admin_role"):
+        if name in ("chara", "config_set", "config_set_model", "admin_role"):
             assert ctx.bot.repo.revision("1") == 1
     if name != "help":
         assert options["ephemeral"]

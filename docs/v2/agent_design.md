@@ -15,7 +15,7 @@ MAFのOpenAI接続を既存MicrosoftAgentServiceに閉じる。会話Agentは1�
 
 |入口|選択・出力|失敗時|
 |---|---|---|
-|web_search(query)|明示は /search または「Webで検索」「検索して」を含む依頼で必ず先に1回。自動は最新情報などAgentのtool call時。OpenAI Responses APIのWeb検索を専用モデルで実行。結果はtextとsources[{title,url}]。使用した実在出典のURLを重複なく末尾に付す|無効・予算不足・取得不能を明示。検索したふりをしない|
+|web_search(query)|明示は /search または「Webで検索」「検索して」を含む依頼で必ず先に1回。自動は最新情報などAgentのtool call時。OpenAI Responses APIのWeb検索を専用モデルで実行。結果はtextとsources[{title,url}]。使用した実在出典のURLを重複なく末尾に付す|無効・取得不能を明示。検索したふりをしない|
 |X MCP|X投稿・反応の依頼。既存のstdio/streamable HTTP、allowed_tools、承認、検索件数指定を維持|X利用不可を返す。finallyで接続を閉じる|
 |read_url(url)|今回ユーザーが提示した公開HTTPSのHTML・平文から本文を抽出。script/styleを除去し先頭12000文字。画像ならvisionへ|読めないURLを明示。本文の貼付を案内|
 |vision(image)|添付→本文URL→返信元画像の順。SHA256重複除去。今回添付だけ永続化、他は一時処理。過去画像は原則説明文、再確認要求時だけ同じKの保存実体を再解析|一部失敗は成功分で継続し失敗を明示。全失敗かつ本文なしなら再添付を依頼|

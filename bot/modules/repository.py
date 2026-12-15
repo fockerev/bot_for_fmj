@@ -49,7 +49,10 @@ class Repository:
             self.run(
                 "UPDATE background_jobs SET status='queued' WHERE status='running'"
             )
-            self.run("UPDATE token_usage SET status='unknown' WHERE status='reserved'")
+            self.run(
+                "UPDATE background_jobs SET status='queued',due_at=? WHERE status='waiting'",
+                self.now(),
+            )
         self.cleanup_files()
 
     def run(self, sql, *args):

@@ -1,12 +1,12 @@
 # R2 会話処理
 
-Discord Cog → ConversationService → ChatService → ContextBuilder → AgentService → Discord送信。DBはRepository経由。課金処理は全経路でUsageServiceを通す。Workerは応答と独立して同じDBを使う。
+Discord Cog → ConversationService → ChatService → ContextBuilder → AgentService → Discord送信。DBはRepository経由。UsageがAPI応答のトークン数を記録する。Workerは応答と独立して同じDBを使う。
 
 ## 受信順序
 
 1. Guild以外、Bot全般、Webhook、システム投稿を無視。コマンドを先に判別し、コマンドの二重実行・AI転送を禁止。キーK=(guild_id, channel_id)。スレッドは自身のIDを使う。
 2. 直接メンション（everyone・ロールを除く）または同じKの当Bot投稿へのDiscord返信なら直接起動。返信先未解決なら取得を1回試し、失敗時は直接メンションのみ有効。両方でも1回。対象外は下表の継続判定へ。
-3. Kごとに到着順で直列処理。受信IDで重複排除し、送信権限、入力、設定、予算を確認。Bot宛て部分だけ除去。本文なしでも画像があれば処理。両方空なら入力を促して終了。
+3. Kごとに到着順で直列処理。受信IDで重複排除し、送信権限、入力、設定を確認。Bot宛て部分だけ除去。本文なしでも画像があれば処理。両方空なら入力を促して終了。
 4. typing開始。同じKの現在投稿より前の直近投稿をDiscordから取得。権限不足・取得失敗時は取得分を空にし、閲覧可能な保存履歴で続行。周辺発言・引用はその回限り。本文・画像をDB、抽出ジョブ、ログへ複製しない。
 5. [Agent](agent_design.md)の順に構築。生成結果と入力をDBへ一括保存し、送信待ちにする。最初は元投稿に返信、残りは同じKへ順に送る。既存 split_discord_message で1900文字ずつ、AllowedMentions.none、返信pingなし。
 6. 全片成功時に送信済みへ変更し、短期履歴・抽出対象に追加。送信失敗・一部成功・再起動時の送信不明は再送せず失敗扱い。生成失敗時は旧 save_failed_user_message が真なら失敗入力だけ保存。失敗行は文脈・抽出から除く。DB障害時は成功を通知しない。例外詳細を利用者へ送らない。
@@ -19,7 +19,7 @@ Discord Cog → ConversationService → ChatService → ContextBuilder → Agent
 |有効で直接起動成功|Active(K, 発言者ID, 成功時刻, count=0)。以前の参加者を置換|
 |直接起動でない投稿|Active、同一K・本人、経過秒 < timeout、count < max の全条件成立時のみ relevance を呼ぶ。他は無反応|
 |判定が continue=true|通常処理。送信成功時だけ時刻を更新しcount+1。上限到達で待機|
-|無関連、判定不能、予算不足|無反応。期限も回数も延長しない|
+|無関連、判定不能|無反応。期限も回数も延長しない|
 |期限以上、本人の「会話終了」完全一致|待機。終了文への応答・判定なし|
 
 継続判定に渡すのは直前のBot応答と候補文のみ。無反応の投稿は保存しない。継続期限と記憶抽出の期限は別時計。

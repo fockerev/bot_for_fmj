@@ -85,7 +85,7 @@ async def check():
  cfg=AppConfig.load('setting.yaml')
  async with DiscordBot(cfg,setup_logging(cfg.logging),[],'!') as bot:
     await bot.setup_hook()
-    assert bot.repo.path.exists() and len(bot.tree.get_commands())==21
+    assert bot.repo.path.exists() and len(bot.tree.get_commands())==20
     bot.repo.ensure("1")
     bot.memory.public={("1","2")}
     bot.refresh_public()

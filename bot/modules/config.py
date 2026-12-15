@@ -64,8 +64,7 @@ class AppConfig(Options):
     mcp: MCPConfig
     options: dict = field(default_factory=dict)
     explicit: set = field(default_factory=set)
-    prices: dict = field(default_factory=dict)
-    price_version: str = "local"
+    model_options: dict = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path | str) -> "AppConfig":
@@ -84,8 +83,20 @@ class AppConfig(Options):
             bot_data = _bot_data(data)
             logging_data = data.get("logging") or {}
             mcp_data = data.get("mcp") or {}
-            _require(agent_data, "provider", "model", "max_tokens", "temperature", "image_detail")
-            _require(bot_data, "history_size", "save_failed_user_message", "default_system_prompt")
+            _require(
+                agent_data,
+                "provider",
+                "model",
+                "max_tokens",
+                "temperature",
+                "image_detail",
+            )
+            _require(
+                bot_data,
+                "history_size",
+                "save_failed_user_message",
+                "default_system_prompt",
+            )
 
             return cls(
                 agent=AgentConfig(
@@ -119,10 +130,14 @@ def _agent_data(data: dict[str, Any]) -> dict[str, Any]:
     agent.setdefault("provider", gpt.get("ai_provider", "openai"))
     if "model" not in agent:
         provider = agent["provider"]
-        agent["model"] = gpt.get("gemini_model") if provider == "gemini" else gpt.get("openai_model")
+        agent["model"] = (
+            gpt.get("gemini_model") if provider == "gemini" else gpt.get("openai_model")
+        )
     agent.setdefault("max_tokens", gpt.get("max_token", 1600))
     agent.setdefault("temperature", gpt.get("temperature", 1.0))
-    agent.setdefault("image_detail", _image_detail_from_legacy(gpt.get("image_resolution", 0)))
+    agent.setdefault(
+        "image_detail", _image_detail_from_legacy(gpt.get("image_resolution", 0))
+    )
     return agent
 
 
@@ -140,7 +155,9 @@ def _mcp_config(data: dict[str, Any]) -> MCPConfig:
     raw_servers = data.get("servers")
     if raw_servers is None:
         raw_servers = [_default_mcp_server_data(data)]
-    servers = [_mcp_server_config(server_data) for server_data in list(raw_servers or [])]
+    servers = [
+        _mcp_server_config(server_data) for server_data in list(raw_servers or [])
+    ]
     return MCPConfig(
         enabled=enabled,
         servers=servers,
@@ -176,12 +193,22 @@ def _mcp_server_config(data: dict[str, Any]) -> MCPServerConfig:
         command=str(server_data.get("command", "")),
         args=list(server_data.get("args") or []),
         url=str(server_data["url"]) if server_data.get("url") else None,
-        env={str(key): str(value) for key, value in dict(server_data.get("env") or {}).items()},
-        headers={str(key): str(value) for key, value in dict(server_data.get("headers") or {}).items()},
-        allowed_tools=[str(value) for value in list(server_data.get("allowed_tools") or [])],
+        env={
+            str(key): str(value)
+            for key, value in dict(server_data.get("env") or {}).items()
+        },
+        headers={
+            str(key): str(value)
+            for key, value in dict(server_data.get("headers") or {}).items()
+        },
+        allowed_tools=[
+            str(value) for value in list(server_data.get("allowed_tools") or [])
+        ],
         approval_mode=str(server_data.get("approval_mode", "never_require")),
         request_timeout=(
-            int(server_data["request_timeout"]) if server_data.get("request_timeout") is not None else 300
+            int(server_data["request_timeout"])
+            if server_data.get("request_timeout") is not None
+            else 300
         ),
     )
 

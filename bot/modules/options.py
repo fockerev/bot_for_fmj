@@ -1,6 +1,5 @@
 import json
 from copy import deepcopy
-from decimal import Decimal
 from pathlib import Path
 
 import yaml
@@ -26,51 +25,25 @@ def assign(obj, path, value):
     obj[key] = value
 
 
-def micros(x):
-    if x is None:
-        return None
-    if type(x) not in (int, float):
-        raise ValueError("budget")
-    n = Decimal(str(x)) * 1000000
-    if not n.is_finite() or n < 0 or n != int(n) or n > 10**15:
-        raise ValueError("budget")
-    return int(n)
-
-
-def validate_prices(prices):
-    if not isinstance(prices, dict):
-        raise ValueError("prices")
-    for model, rate in prices.items():
-        if (
-            not isinstance(model, str)
-            or not model.strip()
-            or not isinstance(rate, dict)
-        ):
-            raise ValueError("prices.model")
-        purposes = rate.get("purposes")
-        if (
-            not isinstance(purposes, list)
-            or not purposes
-            or any(p not in DEFAULTS["models"] for p in purposes)
-        ):
-            raise ValueError(f"prices.{model}.purposes")
-        required = ["input", "output", "max_input"]
-        if "web_search" in purposes:
-            required.append("search")
-        for field in required:
-            if type(rate.get(field)) is not int or rate[field] < 0:
-                raise ValueError(f"prices.{model}.{field}")
-        if rate["max_input"] == 0 or type(rate.get("temperature", True)) is not bool:
-            raise ValueError(f"prices.{model}")
-
-
 class Options:
     def configure(self, data):
         self.options = deepcopy(DEFAULTS)
         self.explicit = set()
-        self.prices = data.get("prices", {})
-        validate_prices(self.prices)
-        self.price_version = str(data.get("price_version", "local"))
+        self.model_options = data.get("model_options", data.get("prices", {}))
+        if not isinstance(self.model_options, dict):
+            raise ValueError("model_options")
+        for settings in self.model_options.values():
+            if (
+                not isinstance(settings, dict)
+                or (
+                    "purposes" in settings
+                    and not isinstance(settings["purposes"], list)
+                )
+                or type(settings.get("temperature", True)) is not bool
+                or type(settings.get("max_input", 128000)) is not int
+                or settings.get("max_input", 128000) <= 0
+            ):
+                raise ValueError("model_options")
         for section in DEFAULTS:
             if not isinstance(data.get(section, {}), dict):
                 raise ValueError(section)
@@ -84,6 +57,12 @@ class Options:
         self.validate(self.effective(None, None))
         return self
 
+    def allows_model(self, purpose, model):
+        settings = self.model_options.get(model)
+        if settings is None:
+            return model == self.effective(None, None)["models"][purpose]
+        return purpose in settings.get("purposes", DEFAULTS["models"])
+
     def effective(self, repo, g):
         opt = deepcopy(self.options or DEFAULTS)
         opt.update(system_prompt=self.bot.default_system_prompt, roles=[])
@@ -94,6 +73,8 @@ class Options:
             ).fetchone()
             if row:
                 for key, value in json.loads(row[0]).items():
+                    if key.startswith("usage."):
+                        continue
                     assign(opt, key, value)
                 opt["roles"] = json.loads(row[1])
             opt["system_prompt"] = (
@@ -136,28 +117,3 @@ class Options:
         for key, model in opt["models"].items():
             if not isinstance(model, str) or not model.strip():
                 raise ValueError(key)
-            if self.prices:
-                if key not in self.prices.get(model, {}).get("purposes", []):
-                    raise ValueError(key)
-            elif model not in (self.agent.model, DEFAULTS["models"]["embedding"]):
-                raise ValueError(key)
-        for scope in ["guild", "global"]:
-            micros(opt["usage"][scope + "_limit_usd"])
-        usage = opt["usage"]
-        thresholds = usage["thresholds"]
-        if (
-            not isinstance(thresholds, list)
-            or not thresholds
-            or not all(type(x) is int and 0 < x <= 100 for x in thresholds)
-            or sorted(set(thresholds)) != thresholds
-        ):
-            raise ValueError("usage.thresholds")
-        channel = usage["notification_channel_id"]
-        if channel is not None and (
-            not str(channel).isascii()
-            or not str(channel).isdecimal()
-            or not 0 < int(channel) < 2**64
-        ):
-            raise ValueError("usage.notification_channel_id")
-        if usage["timezone"] != "Asia/Tokyo":
-            raise ValueError("usage.timezone")

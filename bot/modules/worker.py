@@ -5,14 +5,12 @@ import hashlib
 import json
 import logging
 import re
-from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
 from .repository import uid
 
 log = logging.getLogger("bot_for_fmj")
-JST = timezone(timedelta(hours=9))
 RETRIES = (60, 300, 1800)
 
 
@@ -189,34 +187,11 @@ class Worker:
         else:
             self._finish(job, "queued", self.repo.now() + RETRIES[n], n + 1)
 
-    def _limits(self, g):
-        usage = self.config.effective(self.repo, g)["usage"]
-        return tuple(
-            float(usage[k]) if usage.get(k) is not None else float("inf")
-            for k in ("global_limit_usd", "guild_limit_usd")
-        )
-
     def _refresh(self):
         r = self.repo
         with r.tx():
             r.run("""UPDATE background_jobs SET status='done' WHERE kind!='delete'
              AND status IN ('queued','waiting') AND revision!=(SELECT revision FROM guilds WHERE guild_id=background_jobs.guild_id)""")
-            r.run(
-                "UPDATE background_jobs SET status='queued' WHERE status='waiting' AND due_at<=?",
-                r.now(),
-            )
-            for (g,) in r.rows(
-                "SELECT DISTINCT guild_id FROM background_jobs WHERE status='waiting'"
-            ):
-                old = self.paused_limits.get(g)
-                if old is None or any(
-                    a > b for a, b in zip(self._limits(g), old, strict=True)
-                ):
-                    r.run(
-                        "UPDATE background_jobs SET status='queued',due_at=? WHERE guild_id=? AND status='waiting'",
-                        r.now(),
-                        g,
-                    )
             for (
                 g,
                 c,
@@ -258,13 +233,6 @@ class Worker:
                 if r.revision(g) == job["revision"]:
                     await self._perform(job)
                 self._finish(job)
-            except PermissionError:
-                self.paused_limits[g] = self._limits(g)
-                now = datetime.fromtimestamp(r.now(), JST)
-                following = (now.replace(day=1) + timedelta(days=32)).replace(
-                    day=1, hour=0, minute=0, second=0
-                )
-                self._finish(job, "waiting", int(following.timestamp()))
             except Exception:  # noqa: BLE001 - isolate failures between jobs
                 self._retry(job)
             if r.revision(g) != job["revision"]:

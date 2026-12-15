@@ -31,7 +31,6 @@ class MemoryService(Worker):
         self.ai = ai
         self.public = set()
         self.last_cleanup = None
-        self.paused_limits = {}
 
     def transaction(self):
         return nullcontext() if self.repo.db.in_transaction else self.repo.tx()

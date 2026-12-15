@@ -110,9 +110,9 @@ class ConversationService:
         if reference:
             prefix += f" 返信先: {reference[1]}"
         current = msg("user", text or "添付画像について説明して")
-        budget = opt["models"]["chat"]
+        model = opt["models"]["chat"]
         limit = (
-            self.config.prices.get(budget, {}).get("max_input", 128000)
+            self.config.model_options.get(model, {}).get("max_input", 128000)
             - self.config.agent.max_tokens
             - 1500
         )

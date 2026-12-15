@@ -14,9 +14,9 @@
 |R4|設定した人格を維持し、用途ごとにモデルを選択|[Agent](agent_design.md)、[設定](configuration.md)|T11–12|
 |R5|自動・明示Web検索、X、添付・画像URL・一般URLの理解|[Agent](agent_design.md)|T13–15|
 |R6|履歴は要約、画像は説明を残して期限削除。本人の削除要求を優先|[記憶](memory_design.md)|T16–17|
-|R7|月次の記録・警告・上限。管理者と指定ロールで操作を制御|[モジュール](module_detail_design.md)、[コマンド](discord_commands.md)|T18–21|
+|R7|月次の入出力トークン記録。管理者と指定ロールで操作を制御|[モジュール](module_detail_design.md)、[コマンド](discord_commands.md)|T18–21|
 |R8|SSH経由で稼働状況・実効設定・エラー・直近対話を閲覧|[モニター](monitor_design.md)|M01–06|
 
 ## 初版の境界
 
-単一ホスト、Bot 1プロセス、Python 3.14、Microsoft Agent Framework (MAF) を継続。Semantic Kernel SDK の併設、全発言の収集、無条件の自発発言、口調の自動学習、DM、動画解析、複数人格プリセット、別DBサービスは対象外。価格・モデルの運用値は配備者が指定。既存CLIとFakeAgentServiceを維持する。
+単一ホスト、Bot 1プロセス、Python 3.14、Microsoft Agent Framework (MAF) を継続。Semantic Kernel SDK の併設、全発言の収集、無条件の自発発言、口調の自動学習、DM、動画解析、複数人格プリセット、別DBサービスは対象外。モデルの運用値は配備者が指定。既存CLIとFakeAgentServiceを維持する。

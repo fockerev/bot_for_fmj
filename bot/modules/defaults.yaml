@@ -17,16 +17,6 @@ tools:
   max_search_calls: 2
   max_images: 4
   max_image_bytes: 20971520
-usage:
-  timezone: Asia/Tokyo
-  global_limit_usd: null
-  guild_limit_usd: null
-  thresholds:
-  - 50
-  - 80
-  - 95
-  - 100
-  notification_channel_id: null
 models:
   chat: null
   memory_extraction: null

@@ -1,71 +1,46 @@
-import pytest
+from datetime import datetime, timezone
 
-from bot.modules import repository
 from bot.modules.config import AppConfig
+from bot.modules.repository import Repository
+from bot.modules.usage_service import Usage
 
 
-def test_t18_t19(tmp_path):
-    from importlib.util import find_spec
-
-    assert find_spec("bot.modules.usage_service")
-    from bot.modules.usage_service import Usage
-
-    clock = [1796050800]
-    db = repository.Repository(tmp_path, lambda: clock[0])
-    config = AppConfig.load("bot/setting.yaml")
-    config.options["usage"].update(global_limit_usd=0.0001, guild_limit_usd=0.0001)
-    svc = Usage(db, config)
-    one = svc.reserve("1", "a", "chat", "m", 60)
-    with pytest.raises(PermissionError):
-        svc.reserve("2", "b", "chat", "m", 60)
-    svc.settle(one, 40, 10, 2)
-    svc.settle(one, 60, 20, 3)
-    assert svc.spent("1") == 40
-    svc.settle(svc.reserve("1", "b", "chat", "m", 60), 60, 10, 3)
-    assert db.scalar("select count(*) from alerts where scope_key='1'") == 4
-    with pytest.raises(PermissionError):
-        svc.reserve("1", "c", "chat", "m", 1)
-    clock[0] += 32 * 86400
-    assert svc.spent("1") == 0
+def test_monthly_usage(tmp_path):
+    db = Repository(tmp_path)
+    cfg = AppConfig.load("bot/setting.yaml")
+    svc = Usage(db, cfg)
+    boundary = datetime(2026, 1, 31, 15, tzinfo=timezone.utc).timestamp()
+    db.now = lambda: boundary - 1
+    svc.record("1", "r", "chat", "model", 10, 4)
+    svc.record("2", "r", "chat", "model", 100, 40)
+    svc.record("1", "r", "embedding", "model", 5, 0)
+    assert svc.totals("1") == (15, 4)
+    assert "chat" in svc.summary("1") and "embedding" in svc.summary("1")
+    db.now = lambda: boundary
+    assert svc.totals("1") == (0, 0)
     db.db.close()
 
 
-async def test_notification_isolation(tmp_path):
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock
-
-    from bot.modules.usage_service import Usage
-
-    db = repository.Repository(tmp_path)
-    config = AppConfig.load("bot/setting.yaml")
-    config.options["usage"]["notification_channel_id"] = "3"
-    usage = Usage(db, config)
+def test_legacy_usage_after_restart(tmp_path):
+    cfg = AppConfig.load("bot/setting.yaml")
+    cfg.configure(
+        {
+            "usage": {"global_limit_usd": 0},
+            "prices": {"old": {"temperature": False, "purposes": ["chat"]}},
+        }
+    )
+    assert cfg.allows_model("chat", "old")
+    assert not cfg.allows_model("embedding", "old")
+    db = Repository(tmp_path, clock=lambda: 100)
+    db.ensure("1")
+    db.run("""UPDATE guild_settings SET overrides_json='{"usage.guild_limit_usd":0}'""")
     db.run(
-        "insert into alerts values ('1','2026-01',50,null),('global','2026-01',50,null)"
+        """INSERT INTO token_usage VALUES('1','a','r','chat','old','1970-01',4,3,50,30,'settled','1',100)"""
     )
-    await usage.notify(
-        SimpleNamespace(
-            get_channel=lambda _: SimpleNamespace(
-                guild=SimpleNamespace(id=1), send=AsyncMock(side_effect=RuntimeError)
-            )
-        )
-    )
-    assert db.scalar("select count(*) from alerts where sent_at is null") == 1
     db.db.close()
-
-
-def test_restore_threshold_alerts_after_crash(tmp_path):
-    from bot.modules.usage_service import Usage
-
-    config = AppConfig.load("bot/setting.yaml")
-    config.options["usage"].update(global_limit_usd=0.0001, guild_limit_usd=0.0001)
-    db = repository.Repository(tmp_path)
-    Usage(db, config).reserve("1", "request", "chat", "model", 90)
-    db.db.close()
-    db = repository.Repository(tmp_path)
-    svc = Usage(db, config)
-    svc.restore_alerts()
-    svc.restore_alerts()
-    assert svc.spent("1") == 90
-    assert db.scalar("select count(*) from alerts") == 4
+    db = Repository(tmp_path, clock=lambda: 101)
+    assert "usage" not in cfg.effective(db, "1")
+    svc = Usage(db, cfg)
+    svc.record("1", "b", "chat", "old", 2, 1)
+    assert svc.totals("1") == (6, 4)
     db.db.close()

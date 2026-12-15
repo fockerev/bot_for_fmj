@@ -27,13 +27,6 @@ mcp:
       request_timeout: 300
   search_result_limit: 30
 
-# 有料処理は全体・Guild予算とモデル別価格の設定後に開始する。
-# READMEの例を参照。各単価は契約中のサービスで確認すること。
-usage:
-  global_limit_usd: null
-  guild_limit_usd: null
-prices: {}
-
 monitor:
   enabled: false
   port: 8080

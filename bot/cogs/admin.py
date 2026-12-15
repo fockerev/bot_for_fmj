@@ -39,9 +39,8 @@ LEVELS = {
         ],
         1,
     ),
-    **dict.fromkeys(["budget", "admin_role", "guild_purge"], 2),
+    **dict.fromkeys(["admin_role", "guild_purge"], 2),
 }
-BUDGET = "usage.guild_limit_usd"
 
 
 def access(bot, guild, channel, member):
@@ -74,7 +73,7 @@ def update(bot, g, name, args, opt):
         if (
             args["provider"] != "openai"
             or purpose not in opt["models"]
-            or purpose not in bot.app_config.prices.get(model, {}).get("purposes", [])
+            or not bot.app_config.allows_model(purpose, model)
         ):
             raise ValueError
         data["models." + purpose] = model
@@ -85,11 +84,7 @@ def update(bot, g, name, args, opt):
             else args["key"]
         )
         value = args["value"]
-        if key == "usage.notification_channel_id":
-            if not re.fullmatch("[1-9][0-9]{0,19}", value) or int(value) >= 2**64:
-                raise ValueError
-            data[key] = value
-        elif key in (
+        if key in (
             "continuation.enabled",
             "continuation.timeout_seconds",
             "continuation.max_turns",
@@ -102,10 +97,6 @@ def update(bot, g, name, args, opt):
             )
         else:
             raise ValueError
-    elif name == "budget":
-        if not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,6})?", args["usd"]):
-            raise ValueError
-        data[BUDGET] = float(args["usd"])
     elif name == "admin_role":
         role = str(args["role"].id)
         if role == g or args["action"] not in ("add", "remove"):
@@ -118,7 +109,7 @@ def update(bot, g, name, args, opt):
         if not args["text"].strip() or len(args["text"]) > 4000:
             raise ValueError
     elif name == "config_reset":
-        data = {k: v for k, v in data.items() if k == BUDGET}
+        data = {}
     elif name != "chara_reset":
         raise ValueError
     with db.tx():
@@ -262,9 +253,7 @@ def targets(bot, g, c, u, name, args, level):
         {"人格"} if db.scalar("SELECT 1 FROM characters WHERE guild_id=?", g) else set()
     )
     if name == "config_reset":
-        return "サーバー設定（予算・ロール以外）", keys | (
-            overrides(db, g).keys() - {BUDGET}
-        )
+        return "サーバー設定（ロール以外）", keys | overrides(db, g).keys()
     return "サーバーの人格", keys
 
 
@@ -551,12 +540,6 @@ class Admin(commands.Cog):
     @app_commands.command()
     async def usage(self, interaction: discord.Interaction):
         await dispatch(await commands.Context.from_interaction(interaction), "usage")
-
-    @app_commands.command()
-    async def budget(self, interaction: discord.Interaction, usd: str):
-        await dispatch(
-            await commands.Context.from_interaction(interaction), "budget", usd=usd
-        )
 
     @app_commands.command()
     async def admin_role(

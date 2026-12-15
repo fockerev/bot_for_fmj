@@ -62,7 +62,7 @@ class ChatCog(commands.Cog):
             self.bot.app_logger.exception(
                 "Search failed", extra={"guild_id": str(ctx.guild.id)}
             )
-            await ctx.send("検索できませんでした。設定と予算を確認してください。")
+            await ctx.send("検索できませんでした。設定を確認してください。")
 
     @staticmethod
     def can_send(channel, member):
@@ -223,7 +223,7 @@ class ChatCog(commands.Cog):
             except (discord.HTTPException, PermissionError) as exc:
                 self.bot.app_logger.warning("Chat denied", extra={"guild_id": g})
                 if isinstance(exc, PermissionError) and allowed():
-                    await send("権限・予算・モデルの料金設定を確認してください。")
+                    await send("権限とモデル設定を確認してください。")
             except Exception:
                 self.bot.app_logger.exception("Chat failed", extra={"guild_id": g})
                 if allowed():

@@ -59,7 +59,7 @@ async def check():
     db.db.close()
     async with DiscordBot(cfg,logging.getLogger(),[],"!") as bot:
         await bot.setup_hook()
-        assert len(bot.tree.get_commands())==21
+        assert len(bot.tree.get_commands())==20
 asyncio.run(check())
 print("T01 OK")
 PY

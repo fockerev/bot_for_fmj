@@ -9,7 +9,7 @@ from bot.modules.usage_service import Usage
 
 
 @pytest.mark.asyncio
-async def test_t13_maf_billing(tmp_path, monkeypatch):
+async def test_t13_maf_tokens(tmp_path, monkeypatch):
     from importlib.util import find_spec
 
     assert find_spec("bot.modules.gateway")
@@ -17,16 +17,6 @@ async def test_t13_maf_billing(tmp_path, monkeypatch):
 
     monkeypatch.setenv("OPENAI_API_KEY", "offline")
     cfg = AppConfig.load("bot/setting.yaml")
-    cfg.options["usage"].update(global_limit_usd=1, guild_limit_usd=1)
-    cfg.prices = {
-        "gpt-4.1": dict(
-            input=1000000,
-            output=2000000,
-            search=100,
-            max_input=10000,
-            purposes=["chat", "web_search"],
-        )
-    }
     repo = Repository(tmp_path)
 
     def respond(req):
@@ -100,7 +90,7 @@ async def test_t13_maf_billing(tmp_path, monkeypatch):
         and "https://example.org" in answer
         and tools == ["web_search"]
     )
-    assert svc.spent("1") == 128
+    assert svc.totals("1") == (20, 4)
     repo.db.close()
 
 
@@ -112,16 +102,6 @@ async def test_automatic_web_is_bounded_and_does_not_forward_recall(
 
     monkeypatch.setenv("OPENAI_API_KEY", "offline")
     cfg = AppConfig.load("bot/setting.yaml")
-    cfg.options["usage"].update(global_limit_usd=10, guild_limit_usd=10)
-    cfg.prices = {
-        "gpt-4.1": dict(
-            input=1000000,
-            output=2000000,
-            search=100,
-            max_input=10000,
-            purposes=["chat", "web_search"],
-        )
-    }
     repo = Repository(tmp_path)
     calls = []
 
@@ -178,17 +158,24 @@ async def test_automatic_web_is_bounded_and_does_not_forward_recall(
     repo.db.close()
 
 
-async def test_deny_unpriced_before_transport(tmp_path, monkeypatch):
-    from bot.modules.gateway import Gateway
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload,expected",
+    [
+        ({"usage": {"prompt_tokens": 8}}, (8, 0)),
+        ({}, (0, 0)),
+    ],
+)
+async def test_embedding_meter(tmp_path, payload, expected):
+    from bot.modules.gateway import Meter
 
-    monkeypatch.setenv("OPENAI_API_KEY", "offline")
     repo = Repository(tmp_path)
-    cfg = AppConfig.load("bot/setting.yaml")
-    gateway = Gateway(
-        Usage(repo, cfg),
-        lambda: httpx.MockTransport(lambda req: pytest.fail("unexpected API")),
-    )
-    with pytest.raises(PermissionError):
-        await gateway("1", "r", "relevance", "hello")
-    assert repo.scalar("select count(*) from token_usage") == 0
+    svc = Usage(repo, AppConfig.load("bot/setting.yaml"))
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json=payload))
+    async with httpx.AsyncClient(
+        transport=Meter(transport, svc, "1", "r", "embedding")
+    ) as client:
+        response = await client.post("https://example.org", json={"model": "test"})
+        assert response.json() == payload
+    assert svc.totals("1") == expected
     repo.db.close()

@@ -19,7 +19,6 @@ class Config:
                 "history_days": 90,
             },
             "models": {"embedding": self.model},
-            "usage": getattr(self, "usage", {}),
         }
 
 
@@ -197,7 +196,7 @@ async def test_T17_reset_only_one_channel(service):
     )
 
 
-async def test_T09_budget_retry_and_source_validation(service):
+async def test_T09_retry_and_source_validation(service):
     m = service
     m.config.batch = 2
     mid = turn(m)
@@ -207,7 +206,7 @@ async def test_T09_budget_retry_and_source_validation(service):
 
     m.ai = denial
     await m.run_due()
-    assert m.repo.scalar("SELECT attempts FROM background_jobs") == 0
+    assert m.repo.scalar("SELECT attempts FROM background_jobs") == 1
 
     async def extract(g, r, p, t):
         if p == "summarization":
@@ -253,26 +252,6 @@ async def test_T09_retry_deadlines_and_terminal_failure(service):
     await m.run_due()
     assert m.repo.scalar("SELECT status FROM background_jobs") == "failed"
     assert not m.repo.scalar("SELECT sum(processed) FROM messages")
-
-
-async def test_T09_budget_increase_without_revision(service):
-    m = service
-    m.config.batch = 2
-    turn(m)
-    original = m.ai
-
-    async def fail(*args):
-        raise PermissionError
-
-    m.ai = fail
-    m.config.usage = {"global_limit_usd": 1}
-    await m.run_due()
-    m.ai = original
-    await m.run_due()
-    assert m.repo.scalar("SELECT status FROM background_jobs") == "waiting"
-    m.config.usage["global_limit_usd"] = 2
-    await m.run_due()
-    assert m.repo.scalar("SELECT sum(processed) FROM messages") == 2
 
 
 async def test_T16_missing_description_retries_before_expiry(service):
