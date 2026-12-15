@@ -33,3 +33,21 @@ def test_reject_empty_mapping_for_boolean(tmp_path):
     opts["conversation"]["continuation"]["enabled"] = {}
     with pytest.raises(ValueError):
         cfg.validate(opts)
+
+
+def test_chat_only_model_does_not_leak_into_other_purposes(tmp_path):
+    cfg = AppConfig.load("bot/setting.yaml")
+    cfg.configure({"model_options": {"custom": {"purposes": ["chat"]}}})
+    db = Repository(tmp_path)
+    db.ensure("1")
+    db.run("""update guild_settings set overrides_json='{"models.chat":"custom"}'""")
+    models = cfg.effective(db, "1")["models"]
+    assert models["chat"] == "custom"
+    assert models["vision"] == cfg.agent.model
+    db.db.close()
+
+
+def test_invalid_purpose_rejected():
+    cfg = AppConfig.load("bot/setting.yaml")
+    with pytest.raises(ValueError):
+        cfg.configure({"model_options": {"custom": {"purposes": ["typo"]}}})

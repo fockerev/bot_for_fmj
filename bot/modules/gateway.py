@@ -196,8 +196,8 @@ class Gateway:
         tools = [search_memory] if recall else []
         if force or "検索して" in text or "Webで検索" in text:
             result = await search(text, "web_search")
-            if failures:
-                return failures[0], used
+            if not used or failures:
+                return failures[0] if failures else result, used
             converted.insert(
                 -1,
                 adapter.convert_messages(

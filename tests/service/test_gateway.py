@@ -179,3 +179,24 @@ async def test_embedding_meter(tmp_path, payload, expected):
         assert response.json() == payload
     assert svc.totals("1") == expected
     repo.db.close()
+
+
+@pytest.mark.asyncio
+async def test_rejected_explicit_search_stops_before_generation(tmp_path, monkeypatch):
+    from bot.modules.chat_models import ChatContentPart, ChatMessage
+    from bot.modules.gateway import Gateway
+
+    monkeypatch.setenv("OPENAI_API_KEY", "offline")
+    repo = Repository(tmp_path)
+    ai = Gateway(
+        Usage(repo, AppConfig.load("bot/setting.yaml")),
+        lambda: httpx.MockTransport(lambda req: pytest.fail("unexpected request")),
+    )
+    answer, tools = await ai.chat(
+        "1",
+        "r",
+        [ChatMessage("user", [ChatContentPart("text", "123456789012345678")])],
+        force=True,
+    )
+    assert "検索できません" in answer and tools == []
+    repo.db.close()

@@ -32,12 +32,20 @@ class Options:
         self.model_options = data.get("model_options", data.get("prices", {}))
         if not isinstance(self.model_options, dict):
             raise ValueError("model_options")
-        for settings in self.model_options.values():
+        for model, settings in self.model_options.items():
             if (
-                not isinstance(settings, dict)
+                not isinstance(model, str)
+                or not model.strip()
+                or not isinstance(settings, dict)
                 or (
                     "purposes" in settings
-                    and not isinstance(settings["purposes"], list)
+                    and (
+                        not isinstance(settings["purposes"], list)
+                        or not settings["purposes"]
+                        or any(
+                            p not in DEFAULTS["models"] for p in settings["purposes"]
+                        )
+                    )
                 )
                 or type(settings.get("temperature", True)) is not bool
                 or type(settings.get("max_input", 128000)) is not int
@@ -57,11 +65,16 @@ class Options:
         self.validate(self.effective(None, None))
         return self
 
+    def supports(self, purpose, model):
+        return purpose in self.model_options.get(model, {}).get(
+            "purposes", DEFAULTS["models"]
+        )
+
     def allows_model(self, purpose, model):
         settings = self.model_options.get(model)
         if settings is None:
             return model == self.effective(None, None)["models"][purpose]
-        return purpose in settings.get("purposes", DEFAULTS["models"])
+        return self.supports(purpose, model)
 
     def effective(self, repo, g):
         opt = deepcopy(self.options or DEFAULTS)
@@ -75,6 +88,10 @@ class Options:
                 for key, value in json.loads(row[0]).items():
                     if key.startswith("usage."):
                         continue
+                    if key.startswith("models.") and not self.supports(
+                        key.split(".", 1)[1], value
+                    ):
+                        continue
                     assign(opt, key, value)
                 opt["roles"] = json.loads(row[1])
             opt["system_prompt"] = (
@@ -87,6 +104,10 @@ class Options:
         for key in models:
             if models[key] is None and key != "embedding":
                 models[key] = models["chat"]
+                if not self.supports(key, models[key]):
+                    models[key] = self.options["models"]["chat"] or self.agent.model
+                    if not self.supports(key, models[key]):
+                        models[key] = self.agent.model
         return opt
 
     def validate(self, opt):
@@ -115,5 +136,9 @@ class Options:
         ):
             raise ValueError("monitor")
         for key, model in opt["models"].items():
-            if not isinstance(model, str) or not model.strip():
+            if (
+                not isinstance(model, str)
+                or not model.strip()
+                or not self.supports(key, model)
+            ):
                 raise ValueError(key)
