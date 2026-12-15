@@ -2,6 +2,10 @@
 
 Composeの名前付きVolume bot-data を /app/data にマウント。xurl-cache は維持。DBは /app/data/bot.db、画像は attachments/{guild_id}/{uuid} 配下。起動時に書込可能性・FTS5 trigram対応を確認。接続ごとに foreign_keys=ON、busy_timeout=5000、WAL。単一書込キューで BEGIN IMMEDIATE。外部I/Oをトランザクション内で待たない。
 
+## コマンド同期先（スキーマ版3）
+
+`command_guilds(guild_id TEXT PRIMARY KEY NOT NULL)` はモニターから追加したDiscordコマンド同期先を保持する。Bot単位の運用設定として、会話データと独立して扱う。初期同期先は環境変数で管理する。起動時に版2以前から自動移行する。
+
 ## 論理スキーマ v1
 
 下表の G は guild_id、K は G,channel_id、U は G,user_id の展開形。Discord IDは10進TEXT、内部idはUUID文字列、時刻はUTC Unix秒INTEGER、JSONは検証済みTEXT、? のみNULL可。PKの全列はNOT NULL。全子行は同一Gの親に複合外部キーを設定。索引やジョブIDだけでGuildを越えて取得しない。

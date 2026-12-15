@@ -40,6 +40,7 @@ function format(value) {
 }
 function render(data, tab) {
   main.replaceChildren();
+  if (editBar) editBar.hidden = tab !== "parameters";
   if (tab === "errors") main.append(node("p","再起動時にエラー履歴は消去されます。"));
   if (Array.isArray(data) && !data.length) main.append(node("p","該当なし"));
   for (const row of Array.isArray(data) ? data : [data]) {
@@ -67,6 +68,190 @@ function render(data, tab) {
   }
 }
 
+const registration = document.querySelector("#register");
+const guildId = document.querySelector("#guild-id");
+const statusLine = document.querySelector("#register-status");
+let servers = [], syncing = false;
+function checkGuild() {
+  if (!registration || syncing) return;
+  const selected = servers.find(g => g.id === guildId.value);
+  registration.querySelector("button").disabled = !selected || selected.registered;
+  statusLine.textContent = selected
+    ? selected.name + (selected.registered ? " は登録済みです。" : " を同期先に追加できます。")
+    : guildId.value ? "Botの参加を確認し、一覧を更新してください。" : "";
+}
+if (registration) {
+  guildId.oninput = checkGuild;
+  registration.onsubmit = async event => {
+    event.preventDefault();
+    const selected = servers.find(g => g.id === guildId.value);
+    if (!selected || selected.registered || syncing) return;
+    syncing = true;
+    guildId.disabled = registration.querySelector("button").disabled = true;
+    statusLine.textContent = selected.name + " と同期しています…";
+    try {
+      const response = await fetch("/api/guilds/"+selected.id+"/register", {
+        method:"POST", headers:{"X-Monitor-Action":"register"}
+      });
+      if (!response.ok) {
+        statusLine.textContent = ({
+          403:"ownerでログインしてください。",
+          404:"Botの参加を確認して一覧を更新してください。",
+          502:"Discordとの同期に失敗しました。Botの参加状況と権限を確認してください。"
+        })[response.status] || "登録を確認できません。更新して再度お試しください。";
+        return;
+      }
+      const {data} = await response.json();
+      selected.registered = true;
+      const current = servers.find(g => g.id === selected.id);
+      if (current) current.registered = true;
+      for (const option of document.querySelector("#guild-options").options) {
+        if (option.value === selected.id) option.label = selected.name + "（登録済み）";
+      }
+      statusLine.textContent = selected.name + (data.added ? " を追加して同期しました。" : " は登録済みです。");
+      guild.value = selected.id;
+      main.replaceChildren();
+      load();
+    } catch {
+      statusLine.textContent = "接続を確認して一覧を更新してください。";
+    } finally {
+      syncing = guildId.disabled = false;
+      registration.querySelector("button").disabled = selected.registered;
+    }
+  };
+}
+
+const editBar = document.querySelector("#edit-bar");
+const editor = document.querySelector("#editor");
+if (editor) {
+  const form = document.querySelector("#settings");
+  const fields = document.querySelector("#fields");
+  const save = form.querySelector("[type=submit]");
+  const cancel = document.querySelector("#cancel");
+  const status = form.querySelector("[role=status]");
+  const note = editBar.querySelector("span");
+  const groups = {
+    conversation:"会話", memory:"記憶と保存期間", tools:"検索と画像",
+    x_mcp:"X 連携", models:"用途別モデル", output_limits:"出力上限（トークン）",
+    agent:"生成設定", system_prompt:"固定人格"
+  };
+  let target, revision, changes, editRequest, saving = false;
+  function addField(key, field) {
+    const box = node("div");
+    const label = node("label",labels[key]);
+    label.htmlFor = "setting-"+key;
+    const dropdown = ["model","boolean"].includes(field.type);
+    const input = node(dropdown ? "select" : field.type === "text" ? "textarea" : "input");
+    input.id = label.htmlFor;
+    input.name = key;
+    if (field.type === "model") {
+      const choices = new Set([field.value,...field.choices]);
+      for (const value of choices) input.add(new Option(value,value));
+    } else if (field.type === "boolean") {
+      input.add(new Option("有効","true"));
+      input.add(new Option("無効","false"));
+    } else if (field.type === "text") {
+      input.maxLength = 4000;
+      input.rows = 5;
+      box.className = "wide";
+    } else {
+      input.type = "number";
+      input.min = Math.min(field.value,field.min);
+      input.max = Math.max(field.value,field.max);
+      input.step = field.type === "integer" ? 1 : "any";
+    }
+    input.value = field.value;
+    const initial = input.value;
+    const reset = node("button","継承に戻す");
+    reset.type = "button";
+    reset.hidden = !field.overridden;
+    const source = node("small",field.overridden ? "個別設定" : "継承中");
+    label.append(source);
+    function change() {
+      const dirty = input.disabled || input.value !== initial;
+      box.dataset.changed = String(dirty);
+      if (input.disabled) changes[key] = null;
+      else if (!dirty) delete changes[key];
+      else if (field.type === "boolean") changes[key] = input.value === "true";
+      else if (input.type === "number") changes[key] = input.valueAsNumber;
+      else changes[key] = input.value;
+      input.required = dirty;
+      if (input.type === "number") {
+        input.min = dirty ? field.min : Math.min(field.value,field.min);
+        input.max = dirty ? field.max : Math.max(field.value,field.max);
+      }
+      source.textContent = input.disabled ? "継承予定" : dirty ? "変更あり" : field.overridden ? "個別設定" : "継承中";
+      const count = Object.keys(changes).length;
+      save.disabled = !count;
+      status.textContent = count ? count+"項目を変更" : "";
+    }
+    input.oninput = change;
+    reset.onclick = () => {
+      input.disabled = !input.disabled;
+      reset.textContent = input.disabled ? "元に戻す" : "継承に戻す";
+      change();
+    };
+    box.append(label,input,reset);
+    fields.append(box);
+  }
+  document.querySelector("#edit").onclick = async () => {
+    editRequest = new AbortController();
+    target = guild.value;
+    changes = {};
+    fields.replaceChildren();
+    status.textContent = "読み込み中…";
+    save.disabled = true;
+    document.querySelector("#edit-title").textContent = guild.selectedOptions[0].text+" の設定";
+    editor.showModal();
+    editor.scrollTop = 0;
+    try {
+      const {data} = await get("/"+target+"/settings",editRequest.signal);
+      revision = data.revision;
+      status.textContent = "";
+      for (const [prefix,title] of Object.entries(groups)) {
+        const rows = Object.entries(data.fields).filter(([key]) => key.split(".")[0] === prefix);
+        if (!rows.length) continue;
+        fields.append(node("h3",title));
+        for (const [key,field] of rows) addField(key,field);
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") status.textContent = "設定を読み込めませんでした。";
+    }
+  };
+  cancel.onclick = () => editor.close();
+  editor.oncancel = event => { if (saving) event.preventDefault(); };
+  editor.onclose = () => { editRequest.abort(); fields.replaceChildren(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (saving || !Object.keys(changes).length) return;
+    if (["memory.history_days","memory.image_days"].some(k => k in changes) &&
+        !confirm("保存期間を短くすると、期限を過ぎたデータは次回の整理で削除されます。保存しますか？")) return;
+    saving = save.disabled = cancel.disabled = fields.inert = true;
+    status.textContent = "保存中…";
+    try {
+      const response = await fetch("/api/guilds/"+target+"/settings", {
+        method:"POST", headers:{"Content-Type":"application/json","X-Monitor-Action":"settings"},
+        body:JSON.stringify({revision,changes})
+      });
+      if (!response.ok) {
+        status.textContent = ({
+          400:"入力値を確認してください。画像の保存日数は履歴の保存日数以下、会話の出力上限はモデルの入力枠内にしてください。",
+          409:"設定が更新されました。閉じてから編集し直してください。",
+          403:"設定の変更にはowner権限が必要です。"
+        })[response.status] || "設定を保存できませんでした。";
+        return;
+      }
+      editor.close();
+      if (guild.value === target) note.textContent = "設定を保存しました。";
+      load();
+    } catch {
+      status.textContent = "接続を確認して再読み込みしてください。";
+    } finally {
+      saving = save.disabled = cancel.disabled = fields.inert = false;
+    }
+  };
+}
+
 let tab = "overview", active, timer;
 async function get(path,signal) {
   const response = await fetch("/api/guilds"+path,{signal,cache:"no-store"});
@@ -84,6 +269,12 @@ async function load(relist = false) {
       const {data} = await get("",signal);
       if (signal.aborted) return;
       const previous = guild.value;
+      servers = data;
+      if (registration) {
+        document.querySelector("#guild-options").replaceChildren(...data.map(g =>
+          new Option(g.name + (g.registered ? "（登録済み）" : ""), g.id)));
+        checkGuild();
+      }
       guild.replaceChildren(...data.map(g => new Option(g.name,g.id)));
       if (data.some(g => g.id === previous)) guild.value = previous;
       if (previous !== guild.value) main.replaceChildren();
@@ -107,6 +298,10 @@ async function load(relist = false) {
   }
 }
 function switchView() {
+  if (editBar) {
+    editBar.hidden = true;
+    editBar.querySelector("span").textContent = "";
+  }
   main.replaceChildren();
   load();
 }

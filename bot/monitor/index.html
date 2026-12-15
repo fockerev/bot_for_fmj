@@ -11,11 +11,35 @@
 <button id="refresh">更新</button>
 <select id="theme" aria-label="テーマ"><option value="system">端末に合わせる</option><option value="light">ライト</option><option value="dark">ダーク</option></select>
 </header>
+{% if owner %}
+<details id="registration">
+<summary>コマンド同期先の追加</summary>
+<p>Botが参加しているサーバーを選ぶか、サーバーIDを入力してください。追加するとスラッシュコマンドをすぐに同期します。</p>
+<form id="register">
+<label for="guild-id">サーバーID</label>
+<input id="guild-id" list="guild-options" inputmode="numeric" pattern="[1-9][0-9]{0,19}" maxlength="20" required autocomplete="off" placeholder="GUILD_ID">
+<datalist id="guild-options"></datalist>
+<button type="submit" disabled>追加して同期</button>
+</form>
+<p id="register-status" role="status"></p>
+</details>
+{% endif %}
 <nav>
 <button data-tab="overview" aria-pressed="true">概要</button>
 <button data-tab="parameters">設定値</button>
 {% if owner %}<button data-tab="history">対話履歴</button>{% endif %}
 <button data-tab="errors">エラー</button>
 </nav>
+{% if owner %}
+<aside id="edit-bar" hidden><button id="edit">サーバー設定を編集</button> <span role="status"></span></aside>
+<dialog id="editor" aria-labelledby="edit-title">
+<form id="settings">
+<h2 id="edit-title"></h2>
+<p>変更した項目だけを保存します。「継承に戻す」でサーバー固有の設定を解除できます。</p>
+<section id="fields"></section>
+<footer><p role="status"></p><button type="button" id="cancel">キャンセル</button><button type="submit" disabled>保存</button></footer>
+</form>
+</dialog>
+{% endif %}
 <main aria-live="polite"></main>
 </html>

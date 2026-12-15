@@ -301,3 +301,50 @@ async def test_x_news_and_posts_use_independent_results(tmp_path, monkeypatch):
     assert answer == "ok" and used == ["x_search", "x_search"]
     assert calls == [("ゲーム", "news"), ("ゲーム", "posts")]
     repo.db.close()
+
+
+async def test_guild_generation_settings_reach_openai(tmp_path, monkeypatch):
+    from bot.modules.context_builder import msg
+    from bot.modules.gateway import Gateway
+
+    monkeypatch.setenv("OPENAI_API_KEY", "offline")
+    cfg = AppConfig.load("bot/setting.yaml")
+    cfg.mcp.enabled = True
+    repo = Repository(tmp_path)
+    cfg.save_guild(
+        repo,
+        "1",
+        {
+            "models.chat": "gpt-4.1",
+            "agent.temperature": 0.4,
+            "output_limits.chat": 876,
+            "tools.web_search": False,
+            "x_mcp": False,
+        },
+    )
+
+    def respond(req):
+        data = json.loads(req.content)
+        assert data["model"] == "gpt-4.1" and data["temperature"] == 0.4
+        assert data["max_output_tokens"] == 876 and not data.get("tools")
+        return httpx.Response(
+            200,
+            json={
+                "id": "r1",
+                "created_at": 1,
+                "model": "gpt-4.1",
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [
+                            {"type": "output_text", "text": "ok", "annotations": []}
+                        ],
+                    }
+                ],
+            },
+        )
+
+    ai = Gateway(Usage(repo, cfg), lambda: httpx.MockTransport(respond))
+    assert await ai.chat("1", "r", [msg("user", "hello")]) == ("ok", [])
+    repo.db.close()

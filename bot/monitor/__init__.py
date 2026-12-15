@@ -1,4 +1,4 @@
-"""Authenticated, GET-only loopback monitor for the bot process."""
+"""Authenticated loopback monitor for the bot process."""
 
 import asyncio
 import base64
@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 
+import discord
 import uvicorn
 from argon2 import PasswordHasher, Type, extract_parameters
 from argon2.exceptions import VerifyMismatchError
@@ -19,6 +20,7 @@ from jinja2 import Environment, FileSystemLoader
 
 from .errors import ErrorLog
 from .read import read
+from .settings import editor, save_settings
 
 ROOT = Path(__file__).parent
 LOGGER = logging.getLogger("bot_for_fmj")
@@ -124,7 +126,15 @@ def create_app(bot, repo, config):
                 if await asyncio.to_thread(verify, hashes[other], password):
                     return failure(401)
                 distinct = True
-        if request.method != "GET":
+        action = re.fullmatch(r"/api/guilds/[^/]+/(register|settings)", request.url.path)
+        if request.method == "POST" and action:
+            if (
+                role != "owner"
+                or request.headers.get("origin") != f"http://{host}"
+                or request.headers.get("x-monitor-action") != action[1]
+            ):
+                return failure(403)
+        elif request.method != "GET":
             return failure(405)
         request.state.role = role
         response = await call_next(request)
@@ -167,10 +177,51 @@ def create_app(bot, repo, config):
             return failure(503)
         return success(
             [
-                {"id": str(g.id), "name": g.name}
+                {"id": str(g.id), "name": g.name, "registered": g.id in bot.guild_ids}
                 for g in sorted(bot.guilds, key=lambda item: item.id)
             ]
         )
+
+    @app.post("/api/guilds/{g}/register")
+    async def register(g: str):
+        if not bot.is_ready():
+            return failure(503)
+        if not re.fullmatch(r"[1-9][0-9]{0,19}", g) or int(g) >= 2**64:
+            return failure(400)
+        if not any(str(x.id) == g for x in bot.guilds):
+            return failure(404)
+        try:
+            added = await bot.register_guild(int(g))
+        except discord.HTTPException:
+            LOGGER.warning("Guild command sync failed", extra={"guild_id": g})
+            return failure(502)
+        return success({"id": g, "added": added})
+
+    @app.api_route("/api/guilds/{g}/settings", methods=["GET", "POST"])
+    async def guild_settings(request: Request, g: str):
+        if request.state.role != "owner":
+            return failure(403)
+        payload = None
+        if request.method == "POST":
+            if request.headers.get("content-type", "").split(";")[0] != "application/json":
+                return failure(415)
+            try:
+                payload = await request.json()
+            except ValueError:
+                return failure(400)
+        if not bot.is_ready():
+            return failure(503)
+        if not any(str(x.id) == g for x in bot.guilds):
+            return failure(404)
+        if request.method == "GET":
+            return success(editor(repo, config, g))
+        try:
+            if not save_settings(repo, config, g, payload):
+                return failure(409)
+        except ValueError:
+            return failure(400)
+        bot.chat.reset(g)
+        return success({"saved": True})
 
     @app.get("/api/guilds/{g}/{tab}")
     async def details(request: Request, g: str, tab: str):

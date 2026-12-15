@@ -42,3 +42,28 @@ details {margin-top:10px}
   h1 {width:100%}
   nav button {padding:7px;font-size:.9rem}
 }
+#registration {margin-top:18px}
+#registration summary {font-weight:600}
+#registration p {margin-top:10px;font-size:.9rem}
+#register {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+#guild-id {font:inherit;font-variant-numeric:tabular-nums;min-width:0;width:24ch;padding:8px 12px;border:1px solid light-dark(#9aabc4,#526887);border-radius:8px}
+#register button {background:var(--accent);color:white}
+#register button:disabled {opacity:.55;cursor:default}
+#edit-bar {margin-bottom:16px}
+#edit-bar span {font-size:.9rem;margin-left:8px}
+#edit,#settings button[type=submit] {color:white;background:var(--accent)}
+#editor {box-sizing:border-box;width:min(850px,96vw);max-height:90vh;padding:0;border:1px solid var(--muted);border-radius:14px;background:light-dark(var(--bg),#091323);color:inherit}
+#editor::backdrop {background:#0611279c}
+#settings {padding:20px 20px 0;font-size:.9rem}
+#settings h2 {font-size:1.2rem;margin:0 0 8px}
+#fields {grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+#fields h3 {grid-column:1/-1;font-size:1rem;font-weight:600;margin:16px 0 0}
+#fields div {padding:12px}
+#fields [data-changed=true] {border-color:#428bff}
+#fields label {display:block;font-weight:600}
+#fields small {font-weight:400}
+#fields input,#fields select,#fields textarea {box-sizing:border-box;width:100%;margin-top:8px;border:1px solid light-dark(#9aabc4,#526887);border-radius:6px;padding:8px;font:inherit}
+#fields button {padding:2px 0;border:none;color:light-dark(var(--accent),#8dc1ff);font-size:.8rem;margin-top:6px}
+#settings footer {position:sticky;bottom:0;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;background:light-dark(var(--bg),#091323);padding:14px 0;margin-top:10px;border-top:1px solid var(--muted)}
+#settings footer p {margin-right:auto}
+#settings button:disabled {opacity:.5;cursor:default}

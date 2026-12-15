@@ -90,7 +90,15 @@ class Options:
 
     def effective(self, repo, g):
         opt = deepcopy(self.options or DEFAULTS)
-        opt.update(system_prompt=self.bot.default_system_prompt, roles=[])
+        opt.update(
+            system_prompt=self.bot.default_system_prompt,
+            roles=[],
+            output_limits={
+                p: self.output_limit(p) for p in opt["models"] if p != "embedding"
+            },
+            agent={"temperature": self.agent.temperature},
+            x_mcp=self.mcp.enabled and any(s.name == "xapi" for s in self.mcp.servers),
+        )
         if repo:
             row = repo.run(
                 "SELECT overrides_json,role_ids_json FROM guild_settings WHERE guild_id=?",
@@ -103,6 +111,8 @@ class Options:
                     if key.startswith("models.") and not self.supports(
                         key.split(".", 1)[1], value
                     ):
+                        continue
+                    if key == "x_mcp" and not opt["x_mcp"]:
                         continue
                     assign(opt, key, value)
                 opt["roles"] = json.loads(row[1])
@@ -121,6 +131,37 @@ class Options:
                     if not self.supports(key, models[key]):
                         models[key] = self.agent.model
         return opt
+
+    def save_guild(self, repo, g, overrides, *, roles=None, character=None):
+        """Commit validated overrides and invalidate in-flight work atomically."""
+        with repo.tx():
+            repo.ensure(g)
+            if character is not None:
+                if character:
+                    repo.run(
+                        "INSERT OR REPLACE INTO characters VALUES(?,?,?)",
+                        g,
+                        character,
+                        repo.now(),
+                    )
+                else:
+                    repo.run("DELETE FROM characters WHERE guild_id=?", g)
+            repo.run(
+                """UPDATE guild_settings SET overrides_json=?,
+                role_ids_json=coalesce(?,role_ids_json),updated_at=? WHERE guild_id=?""",
+                json.dumps(overrides),
+                json.dumps(sorted(roles)) if roles is not None else None,
+                repo.now(),
+                g,
+            )
+            effective = self.effective(repo, g)
+            self.validate(effective)
+            if "output_limits.chat" in overrides:
+                model = effective["models"]["chat"]
+                budget = self.model_options.get(model, {}).get("max_input", 128000)
+                if effective["output_limits"]["chat"] + 1500 >= budget:
+                    raise ValueError("output_limits.chat")
+            repo.bump(g)
 
     def validate(self, opt):
         default = dict(items(DEFAULTS))
