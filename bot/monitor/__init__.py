@@ -223,7 +223,9 @@ async def run_monitor(bot, repo, config):
         server = MonitorServer(
             uvicorn.Config(
                 app,
-                host="0.0.0.0",
+                host="0.0.0.0"
+                if os.getenv("BOT_MONITOR_CONTAINER") == "1"
+                else "127.0.0.1",
                 port=settings["port"],
                 access_log=False,
                 log_config=None,

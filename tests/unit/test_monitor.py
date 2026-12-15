@@ -185,8 +185,11 @@ async def test_m01_loopback_startup_and_shutdown(setup, client, monkeypatch):
     setup[2].options["monitor"].update(enabled=True, port=0)
     listening = asyncio.get_running_loop().create_future()
     start = MonitorServer.startup
+    monkeypatch.delenv("BOT_MONITOR_CONTAINER", raising=False)
+    hosts = []
 
     async def loopback(server, sockets=None):
+        hosts.append(server.config.host)
         server.config.host = "127.0.0.1"
         await start(server, sockets)
         listening.set_result(server.servers[0])
@@ -195,6 +198,7 @@ async def test_m01_loopback_startup_and_shutdown(setup, client, monkeypatch):
     task = asyncio.create_task(run_monitor(*setup))
     try:
         server = await asyncio.wait_for(listening, 3)
+        assert hosts == ["127.0.0.1"]
         port = server.sockets[0].getsockname()[1]
         async with httpx.AsyncClient(trust_env=False) as web:
             response = await web.get(f"http://127.0.0.1:{port}/", auth=OWNER)

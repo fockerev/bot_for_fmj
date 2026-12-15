@@ -7,6 +7,7 @@ services:
       args:
         INSTALL_NODE: ${INSTALL_NODE:-false}
     environment:
+      BOT_MONITOR_CONTAINER: "1"
       MONITOR_OWNER_HASH: ${MONITOR_OWNER_HASH:-}
       MONITOR_OPERATOR_HASH: ${MONITOR_OPERATOR_HASH:-}
       IMPORT_LEGACY: ${IMPORT_LEGACY:-0}
