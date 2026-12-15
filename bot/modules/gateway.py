@@ -66,11 +66,9 @@ class Gateway:
             ),
         )
 
-    def model(self, g, p):
-        return self.config.effective(self.usage.db, g)["models"][p]
-
     async def __call__(self, g, r, purpose, text):
-        model = self.model(g, purpose)
+        opts = self.config.effective(self.usage.db, g)
+        model = opts["models"][purpose]
         async with self.client(g, r, purpose) as client:
             if purpose == "embedding":
                 return (
@@ -86,7 +84,7 @@ class Gateway:
                     max_tool_calls=1,
                     tool_choice="required",
                     store=False,
-                    max_output_tokens=self.config.output_limit(purpose),
+                    max_output_tokens=opts["output_limits"][purpose],
                 )
                 urls = [
                     a.url
@@ -129,7 +127,7 @@ class Gateway:
                     dict(role="system", content=instructions[purpose]),
                     dict(role="user", content=text),
                 ],
-                max_completion_tokens=self.config.output_limit(purpose),
+                max_completion_tokens=opts["output_limits"][purpose],
             )
             out = res.choices[0].message.content
             if not out:
@@ -140,10 +138,10 @@ class Gateway:
         opts = self.config.effective(self.usage.db, g)
         cfg = self.config.agent
         model = opts["models"]["chat"]
-        chat_limit = self.config.output_limit("chat")
+        chat_limit = opts["output_limits"]["chat"]
         adapter = MicrosoftAgentService()
         settings = AgentSettings(
-            "openai", model, cfg.temperature, chat_limit, cfg.image_detail
+            "openai", model, opts["agent"]["temperature"], chat_limit, cfg.image_detail
         )
         system, converted = adapter.convert_messages(messages, settings)
         text = messages[-1].text_preview(4000)
@@ -202,7 +200,7 @@ class Gateway:
             return json.dumps(await recall(query), ensure_ascii=False)
 
         tools = [search_memory] if recall else []
-        x_requested = self.config.mcp.enabled and re.search(
+        x_requested = opts["x_mcp"] and re.search(
             r"(?<![a-z0-9])x(?![a-z0-9])|twitter|ツイッター|ツイッタラー|ツイート", text, re.IGNORECASE
         )
         if force or "Webで検索" in text or ("検索して" in text and not x_requested):
@@ -227,7 +225,7 @@ class Gateway:
             )
         elif opts["tools"]["web_search"]:
             tools.append(web_search)
-        if self.config.mcp.enabled:
+        if opts["x_mcp"]:
             tools.append(x_search)
         async with self.client(g, r, "chat") as client:
             runner = OpenAIChatClient(
@@ -241,7 +239,7 @@ class Gateway:
             )
             options = {"max_tokens": chat_limit, "store": False}
             if self.config.model_options.get(model, {}).get("temperature", True):
-                options["temperature"] = cfg.temperature
+                options["temperature"] = opts["agent"]["temperature"]
             agent = runner.as_agent(
                 instructions=system or None,
                 tools=tools or None,

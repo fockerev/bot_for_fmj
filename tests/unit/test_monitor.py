@@ -248,3 +248,88 @@ async def test_register_guild_requires_owner_origin_and_membership(client, setup
     response = await web.post(endpoint, headers=headers)
     assert response.json()["data"] == {"id": "10", "added": True}
     bot.register_guild.assert_awaited_once_with(10)
+
+
+async def test_edit_guild_parameters(client, setup):
+    from unittest.mock import Mock
+
+    bot, db, cfg = setup
+    bot.chat = Mock()
+    web, _ = client
+    path = BASE + "settings"
+    headers = {"Origin": "http://localhost", "X-Monitor-Action": "settings"}
+    assert (await web.get(path, auth=OPERATOR)).status_code == 403
+    assert 'id="editor"' not in (await web.get("/", auth=OPERATOR)).text
+    db.ensure("1")
+    db.run("""UPDATE guild_settings SET role_ids_json='["42"]'""")
+    initial = (await web.get(path)).json()["data"]
+    assert "agent.temperature" not in initial["fields"]
+    assert "x_mcp" not in initial["fields"]
+    changes = {
+        "models.chat": "gpt-4.1",
+        "output_limits.chat": 2000,
+        "tools.web_search": False,
+        "conversation.continuation.enabled": True,
+        "memory.idle_seconds": 90,
+        "system_prompt": "短く答える",
+    }
+    payload = {"revision": initial["revision"], "changes": changes}
+    assert (
+        await web.post(path, json=payload, headers=headers, auth=OPERATOR)
+    ).status_code == 403
+    assert (await web.post(path, json=payload)).status_code == 403
+    assert (
+        await web.post("/api/guilds/77/settings", json=payload, headers=headers)
+    ).status_code == 404
+    assert (await web.post(path, json=payload, headers=headers)).status_code == 200
+    bot.chat.reset.assert_called_once_with("1")
+    assert (await web.post(path, json=payload, headers=headers)).status_code == 409
+    edited = (await web.get(path)).json()["data"]
+    assert "agent.temperature" in edited["fields"]
+    assert not edited["fields"]["models.vision"]["overridden"]
+    for key, value in changes.items():
+        assert edited["fields"][key]["value"] == value
+        assert edited["fields"][key]["overridden"]
+    assert cfg.effective(db, "10") == cfg.effective(None, None)
+    assert cfg.effective(db, "1")["roles"] == ["42"]
+    restored = Repository(db.root)
+    try:
+        assert cfg.effective(restored, "1")["output_limits"]["chat"] == 2000
+    finally:
+        restored.db.close()
+    payload = {"revision": edited["revision"], "changes": dict.fromkeys(changes)}
+    assert (await web.post(path, json=payload, headers=headers)).status_code == 200
+    assert cfg.effective(db, "1") == {**cfg.effective(None, None), "roles": ["42"]}
+
+
+async def test_settings_validation_is_atomic(client, setup):
+    bot, db, cfg = setup
+    web, _ = client
+    cfg.mcp.enabled = True
+    headers = {"Origin": "http://localhost", "X-Monitor-Action": "settings"}
+    for key, value in (
+        ("monitor.port", 9999),
+        ("roles", ["1"]),
+        ("models.chat", "unknown"),
+        ("models.embedding", "gpt-4.1"),
+        ("system_prompt", " "),
+        ("memory.history_days", 2),
+        ("tools.max_images", False),
+        ("tools.web_search", 1),
+        ("output_limits.chat", 0),
+        ("output_limits.chat", 128000),
+        ("conversation.channel_history_limit", 101),
+    ):
+        payload = {"revision": 0, "changes": {"system_prompt": "new", key: value}}
+        assert (
+            await web.post(BASE + "settings", json=payload, headers=headers)
+        ).status_code == 400
+        assert db.revision("1") is None
+        assert not db.scalar("select count(*) from characters")
+    bot.chat = SimpleNamespace(reset=lambda g: None)
+    payload = {"revision": 0, "changes": {"x_mcp": False}}
+    assert (
+        await web.post(BASE + "settings", json=payload, headers=headers)
+    ).status_code == 200
+    assert not cfg.effective(db, "1")["x_mcp"]
+    assert cfg.effective(db, "10")["x_mcp"]

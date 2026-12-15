@@ -113,26 +113,10 @@ def update(bot, g, name, args, opt):
         data = {}
     elif name != "chara_reset":
         raise ValueError
-    with db.tx():
-        db.ensure(g)
-        if name == "chara":
-            db.run(
-                "INSERT OR REPLACE INTO characters VALUES(?,?,?)",
-                g,
-                args["text"],
-                db.now(),
-            )
-        if name in ("chara_reset", "config_reset"):
-            db.run("DELETE FROM characters WHERE guild_id=?", g)
-        db.run(
-            "UPDATE guild_settings SET overrides_json=?,role_ids_json=?,updated_at=? WHERE guild_id=?",
-            json.dumps(data),
-            json.dumps(sorted(roles)),
-            db.now(),
-            g,
-        )
-        bot.app_config.validate(bot.app_config.effective(db, g))
-        db.bump(g)
+    character = args["text"] if name == "chara" else None
+    if name in ("chara_reset", "config_reset"):
+        character = ""
+    bot.app_config.save_guild(db, g, data, roles=roles, character=character)
     bot.chat.reset(g)
 
 
