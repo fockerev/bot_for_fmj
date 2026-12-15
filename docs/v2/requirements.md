@@ -1,6 +1,6 @@
 # Discord Bot v2 実装仕様と索引
 
-対象は migration/microsoft-agent-framework の de238ce。以下は実装予定の契約。現行の動作説明は親ディレクトリに残す。実装担当はまず本書、担当行の参照先、[受入試験](test_plan.md)、[移行・作業順](migration_plan.md)を読む。
+対象は feat/bot-v2。移行元は migration/microsoft-agent-framework の de238ce。運用手順はリポジトリ直下のREADMEを参照。実装担当はまず本書、担当行の参照先、[受入試験](test_plan.md)、[移行・作業順](migration_plan.md)を読む。
 
 ## 判断規則
 

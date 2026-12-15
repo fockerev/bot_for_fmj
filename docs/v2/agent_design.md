@@ -2,7 +2,7 @@
 
 ## モデル境界
 
-MAFのOpenAI接続を既存MicrosoftAgentServiceに閉じる。会話Agentは1つ。用途ごとに解決したmodel IDと能力を使う。SDKに未対応の引数は送らない。memory_extractionは[記憶](memory_design.md)の配列、summarizationは同じKの事実要約、visionは画像説明、web_searchは回答と出典、relevanceは {"continue":true} またはfalse値の同形、embeddingは有限float配列。構造不正は成功扱いしない。ツール・会話状態をGuild間でキャッシュしない。
+Gatewayが会話用MAFクライアントと補助処理用OpenAIクライアントを生成する。MicrosoftAgentServiceはメッセージ変換とMCP接続に利用する。会話Agentは1つ。用途ごとに解決したmodel IDと能力を使う。SDKに未対応の引数は送らない。memory_extractionは[記憶](memory_design.md)の配列、summarizationは同じKの事実要約、visionは画像説明、web_searchは回答と出典、relevanceは {"continue":true} またはfalse値の同形、embeddingは有限float配列。構造不正は成功扱いしない。ツール・会話状態をGuild間でキャッシュしない。
 
 ## 入力の優先順位
 

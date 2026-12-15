@@ -1,6 +1,8 @@
 # R2 会話処理
 
-Discord Cog → ConversationService → ChatService → ContextBuilder → AgentService → Discord送信。DBはRepository経由。UsageがAPI応答のトークン数を記録する。Workerは応答と独立して同じDBを使う。
+Discord CogまたはCLI → ConversationService → ContextBuilder → Gateway → 送信コールバック。ConversationServiceが送信結果を確定する。DBはRepository経由。UsageがAPI応答のトークン数を記録する。MemoryServiceのWorkerは応答と独立して同じDBを使う。モニターは別の読み取り専用接続で参照する。
+
+チャンネル単位のロックは送信完了まで保持する。送信権限とGuildの変更世代を確認し、送信途中で変化した場合は残りの送信を中止する。送信済みの断片はDiscordに残る。
 
 ## 受信順序
 

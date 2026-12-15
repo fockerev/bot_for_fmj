@@ -5,15 +5,16 @@
 |所有ファイル|入口と戻り値|境界|
 |---|---|---|
 |cogs/chat.py|on_message → None|Discord型の変換、権限、送信結果の記録。CLIは tools/chat_cli.py から同じサービスへ|
-|modules/chat_models.py|ChatRequest にchannel_id, request_id, display_name, reply_to?, recent_postsを追加|既存guild_id,user_id,text,image_urls,reference_textを保持。recent_postsは一時データ|
-|modules/conversation_service.py|async accept(event) → direct/continue/ignore|Kのロックを送信確定まで保持。別Kは並行可|
-|modules/chat_service.py|async handle_chat(request) → ChatResponse|既存戻り値維持。message_countは現Kの今回を含む対話行数。送信後 async finalize(request_id,discord_ids,success)|
-|modules/context_builder.py|async build(request,config) → list[ChatMessage]|永続履歴を直接変更しない|
-|modules/agent_service.py|async generate(messages,settings) → AgentResult|既存Protocol、Fakeを維持。MAF型を外に漏らさない|
-|modules/memory_service.py|async search(scope,text) → list[Memory]、async forget(scope,id) → bool|検索と削除を共通化。scopeは認証済みG,K,U,権限|
-|modules/repository.py|transaction、load_context、save_turn、finalize_turn|SQLite操作を集約。旧session_store、guild_configは互換入口に限定|
+|modules/conversation_service.py|ask、handle|askはKのロックを取得する。Discord受信側でロックを取得済みならhandleを呼ぶ。送信確定まで直列化する|
+|modules/context_builder.py|ContextBuilder.build → list[ChatMessage]|保存済みの対話とDiscord取得分を統合し、引用・記憶・資料を含む入力を組み立てる|
+|modules/gateway.py|Gateway.chat、Gateway.__call__|会話、検索、画像、記憶処理等のモデル呼び出し。Meterで物理応答ごとの利用量を取得|
+|modules/agent_service.py|convert_messages、build_mcp_tool|MAF形式への変換とMCP接続|
+|modules/memory_service.py|search、forget、save|本人・チャンネルと共有範囲の確認、記憶の管理|
+|modules/repository.py|tx、history、message、image|DiscordとCLIの履歴取得を共通化。ロールバック時はその取引で追加した画像も削除|
 |modules/usage_service.py|record、totals、summary|API応答の入出力トークンを記録し、Guild単位で集計|
-|modules/worker.py|async run_due(now) → 処理件数|Bot起動で1回開始。再接続で増殖禁止。停止時に新規取得を止める|
+|modules/worker.py|run_due|MemoryServiceが継承。Bot起動で1回開始し再接続で増殖させない|
+
+旧ChatServiceとAgentService.generateは互換用に維持する。v2のDiscord・CLIのモデル通信はGatewayを経由する。
 
 ## R7 月次トークン記録
 

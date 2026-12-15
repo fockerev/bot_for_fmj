@@ -14,19 +14,19 @@ Python 3.14、discord.py、Microsoft Agent Framework Core 1.27.0 と OpenAI を�
 **APIキー設定後は料金表なしで有料APIを呼び出します。Bot側の予算上限・通知はありません。** 旧設定の usage や単価は無視します。
 
 - サーバー別にAPI応答の入力・出力トークンを記録し、毎月1日JSTに集計を切り替えます。Discordの /usage で用途別内訳、管理画面で月間合計を確認できます。使用量が返らない通信は集計対象外です。
-- 用途別の models は [既定値](bot/modules/defaults.yaml) を参照。生成系は未指定ならchat、chatはagent.modelを継承します。必要な場合だけ model_options にモデル名をキーとして max_input と temperature（送信の有無）を指定します。旧 prices の同名項目も引き継ぎます。
+- 用途別の models は [既定値](bot/modules/defaults.yaml) を参照。生成系は未指定ならchat、chatはagent.modelを継承します。必要な場合だけ model_options にモデル名をキーとして max_input と temperature（送信の有無）を指定します。旧 prices の同名項目も引き継ぎます。任意の purposes 配列で用途を制限できます。例として `model_options: {custom: {purposes: [chat]}}` を指定すると、サーバーで選択した custom は画像解析などに継承されません。
 - 入力・画像・関連する会話は処理のため外部モデルへ送信される。検索やURL取得も外部通信を行う。運用前にメンバーに利用範囲を説明する。
 
 ## 操作
 
 - メンション、Botへの返信、/search で開始。/config_set continuation.enabled true で本人のみ120秒未満、最大5回の会話継続を有効化。「会話終了」で打ち切る。
-- 「覚えて 猫が好き」で本人の記憶を追加。/profile でIDを確認し「訂正 ID 新しい内容」で訂正。/memory_forget で削除を確認する。通常の会話は周辺履歴を一時参照し、Botとの対話を保存。20行または最終応答から10分経過で要約と記憶抽出を予約する。業務上の秘密を入力しない。
+- 「覚えて 猫が好き」で本人の記憶を追加。/profile でIDを確認し「訂正 ID 新しい内容」で訂正。/memory_forget で削除を確認する。通常の会話は周辺履歴を一時参照し、Botとの対話を保存。20行または最終応答から10分経過で要約と記憶抽出を予約する。抽出失敗時は1分、5分、30分後に再試行し、それでも失敗した分だけ24時間後に再試行する。後続の会話は先に処理できる。業務上の秘密を入力しない。
 - 本文は90日、画像実体は30日を標準とし、要約未完了なら原文の削除を延期。長期記憶・要約は残る。/history_reset は現在のチャンネルの履歴用。Discordの元投稿やバックアップの削除は別途必要。
 - 管理者と指定ロールは /chara、/config_set_model などを利用できる。/admin_role、/guild_purge は管理者のみ。詳細は [権限表](docs/v2/discord_commands.md)。
 
 ## SSH経由の閲覧専用モニター
 
-既定は無効。利用時は monitor.enabled を true にし、別々の十分長いパスワードから以下を2回実行してArgon2idハッシュを作成する。ハッシュだけを .env の MONITOR_OWNER_HASH と MONITOR_OPERATOR_HASH にシングルクォートで囲んで設定し再ビルドする。
+既定は無効。直接起動では127.0.0.1に限定し、Composeではコンテナ内の待受ポートをホストの127.0.0.1にだけ公開する。利用時は monitor.enabled を true にし、別々の十分長いパスワードから以下を2回実行してArgon2idハッシュを作成する。ハッシュだけを .env の MONITOR_OWNER_HASH と MONITOR_OPERATOR_HASH にシングルクォートで囲んで設定し再ビルドする。
 
 ```sh
 docker compose run --rm --no-deps bot python -c 'from getpass import getpass; from argon2 import PasswordHasher; print(PasswordHasher().hash(getpass()))'
