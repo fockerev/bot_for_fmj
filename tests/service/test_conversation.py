@@ -153,3 +153,41 @@ async def test_attachment_only_vision_failure_survives_for_retry(tmp_path, monke
     assert sent and "画像" in sent[0] and not model.calls
     assert db.scalar("select count(*) from attachments where description is null") == 1
     db.db.close()
+
+
+@pytest.mark.asyncio
+async def test_no_generation_without_send_permission(tmp_path):
+    from unittest.mock import AsyncMock
+
+    from bot.modules.conversation_service import ConversationService
+
+    cfg = AppConfig.load("bot/setting.yaml")
+    db = Repository(tmp_path)
+    model = Model()
+    svc = ConversationService(db, cfg, MemoryService(db, cfg, model), model)
+    send = AsyncMock()
+    await svc.ask("1", "2", "3", "4", "user", "hello", send, allowed=lambda: False)
+    send.assert_not_awaited()
+    assert db.scalar("select count(*) from turns") == 0
+    db.db.close()
+
+
+async def test_reply_to_split_answer_uses_complete_saved_text_once(tmp_path):
+    from bot.modules.conversation_service import ConversationService
+
+    cfg = AppConfig.load("bot/setting.yaml")
+    db = Repository(tmp_path)
+    model = Model()
+    svc = ConversationService(db, cfg, MemoryService(db, cfg, model), model)
+
+    async def send(text):
+        return ["20", "21"]
+
+    await svc.ask("1", "2", "3", "10", "user", "first", send)
+    db.run("update messages set text='full answer' where role='assistant'")
+    await svc.ask(
+        "1", "2", "3", "30", "user", "second", send, reference=("21", "bot: fragment")
+    )
+    assert str(model.calls[-1]).count("full answer") == 1
+    assert "fragment" not in str(model.calls[-1])
+    db.db.close()

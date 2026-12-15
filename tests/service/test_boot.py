@@ -189,3 +189,36 @@ async def test_uncached_reply_checks_fetched_post():
     bot.conversation.allowed.assert_called_once_with("5", "1", "42", 123)
     bot.conversation.allowed.return_value = False
     assert await cog.reference(message, "5", "1") is None
+
+
+async def test_search_stops_sending_on_reset(tmp_path):
+    repo = Repository(tmp_path)
+    repo.ensure("1", "2")
+
+    async def ask(g, c, u, r, name, query, send, **kwargs):
+        await send("a" * 2500)
+
+    bot = SimpleNamespace(
+        repo=repo, conversation=SimpleNamespace(ask=ask), app_logger=logging.getLogger()
+    )
+
+    async def send(*args, **kwargs):
+        repo.bump("1")
+        return SimpleNamespace(id=123)
+
+    ctx = SimpleNamespace(
+        guild=SimpleNamespace(id=1, me=None),
+        channel=SimpleNamespace(
+            id=2,
+            permissions_for=lambda _: SimpleNamespace(
+                view_channel=True, send_messages=True
+            ),
+        ),
+        author=SimpleNamespace(id=3, display_name="u"),
+        interaction=SimpleNamespace(id=4),
+        defer=AsyncMock(),
+        send=AsyncMock(side_effect=send),
+    )
+    await ChatCog(bot).search(ctx, "query")
+    ctx.send.assert_awaited_once()
+    repo.db.close()

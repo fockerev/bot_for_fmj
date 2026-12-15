@@ -80,6 +80,9 @@ class ConversationService:
             skip = ignored.intersection(ids)
             ignored.update(ids)
             if skip:
+                if reference and reference[0] in ids and row["role"] == "assistant":
+                    # Discord resolves just one fragment of a multi-post answer.
+                    reference = (reference[0], "Bot: " + row["text"])
                 continue
             body = row["text"] + (" " + row["images"] if row["images"] else "")
             if row["role"] == "user":
@@ -165,6 +168,8 @@ class ConversationService:
         start = started or time.monotonic()
         db = self.db
         k = (g, c)
+        if not allowed():
+            return
         if not direct and not self.eligible(g, c, u):
             return
         if db.scalar(

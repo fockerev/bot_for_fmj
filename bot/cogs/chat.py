@@ -32,19 +32,26 @@ class ChatCog(commands.Cog):
         self.svc.reset(g)
 
     async def search(self, ctx, query):
+        g = str(ctx.guild.id)
+        revision = self.bot.repo.revision(g) or 0
+
+        def allowed():
+            return (self.bot.repo.revision(g) or 0) == revision and self.can_send(
+                ctx.channel, ctx.guild.me
+            )
+
         await ctx.defer()
 
         async def send(text):
-            return [
-                str(
-                    (
-                        await ctx.send(
-                            chunk, allowed_mentions=discord.AllowedMentions.none()
-                        )
-                    ).id
+            ids = []
+            for chunk in split_discord_message(text):
+                if not allowed():
+                    raise PermissionError
+                post = await ctx.send(
+                    chunk, allowed_mentions=discord.AllowedMentions.none()
                 )
-                for chunk in split_discord_message(text)
-            ]
+                ids.append(str(post.id))
+            return ids
 
         try:
             await self.svc.ask(
@@ -56,13 +63,15 @@ class ChatCog(commands.Cog):
                 query,
                 send,
                 force=True,
-                allowed=lambda: self.can_send(ctx.channel, ctx.guild.me),
+                allowed=allowed,
+                kind="thread" if isinstance(ctx.channel, discord.Thread) else "channel",
             )
         except Exception:
             self.bot.app_logger.exception(
                 "Search failed", extra={"guild_id": str(ctx.guild.id)}
             )
-            await ctx.send("検索できませんでした。設定を確認してください。")
+            if allowed():
+                await ctx.send("検索できませんでした。設定を確認してください。")
 
     @staticmethod
     def can_send(channel, member):
@@ -152,8 +161,12 @@ class ChatCog(commands.Cog):
             return
         g, c, u, r = map(str, (m.guild.id, m.channel.id, m.author.id, m.id))
 
+        received_revision = self.bot.repo.revision(g) or 0
+
         def allowed():
-            return self.can_send(m.channel, m.guild.me)
+            return (
+                (self.bot.repo.revision(g) or 0) == received_revision
+            ) and self.can_send(m.channel, m.guild.me)
 
         if not allowed():
             return
@@ -171,14 +184,21 @@ class ChatCog(commands.Cog):
                 ids.append(str(post.id))
             return ids
 
+        async def acknowledge(text):
+            # The synchronous memory edit may itself have advanced the revision.
+            nonlocal received_revision
+            received_revision = self.bot.repo.revision(g) or 0
+            return await send(text)
+
         async with self.svc.lock(g, c):
             try:
-                revision = self.bot.repo.revision(g)
+                if not allowed():
+                    return
                 received = getattr(m, "created_at", None)
                 if received and not self.svc.allowed(g, c, r, received.timestamp()):
                     return
                 origin = await self.reference(m, g, c)
-                if self.bot.repo.revision(g) != revision:
+                if not allowed():
                     return
                 pattern = rf"<@!?{self.bot.user.id}>"
                 direct = bool(
@@ -188,11 +208,11 @@ class ChatCog(commands.Cog):
                 if not direct and not self.svc.eligible(g, c, u):
                     return
                 text = re.sub(pattern, "", m.content).strip()
-                if direct and await self.explicit(m, g, c, u, text, send):
+                if direct and await self.explicit(m, g, c, u, text, acknowledge):
                     return
                 async with m.channel.typing():
                     recent = await self.recent(m, g, c)
-                    if revision != self.bot.repo.revision(g) or not allowed():
+                    if not allowed():
                         return
                     await self.svc.handle(
                         g,
