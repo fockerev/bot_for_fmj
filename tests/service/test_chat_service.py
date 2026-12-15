@@ -1,12 +1,19 @@
-import pytest
 import logging
 
-from bot.modules.agent_service import AgentResult, FakeAgentService
-from bot.modules.chat_models import ChatRequest
-from bot.modules.chat_models import ChatContentPart, ChatMessage
+import pytest
+
 from bot.modules import image_history
+from bot.modules.agent_service import FakeAgentService
+from bot.modules.chat_models import ChatContentPart, ChatMessage, ChatRequest
 from bot.modules.chat_service import ChatService
-from bot.modules.config import AgentConfig, AppConfig, BotConfig, LoggingConfig, MCPConfig, MCPServerConfig
+from bot.modules.config import (
+    AgentConfig,
+    AppConfig,
+    BotConfig,
+    LoggingConfig,
+    MCPConfig,
+    MCPServerConfig,
+)
 from bot.modules.guild_config import GuildConfigManager
 from bot.modules.session_store import SessionStore
 

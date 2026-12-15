@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import logging
 
-from .agent_service import AgentExecutionError, AgentResult, AgentService, AgentSettings, MCPServerSettings
+from .agent_service import (
+    AgentService,
+    AgentSettings,
+    MCPServerSettings,
+)
 from .chat_models import ChatContentPart, ChatMessage, ChatRequest, ChatResponse
 from .config import AppConfig
 from .guild_config import GuildConfigManager
@@ -44,7 +48,7 @@ class ChatService:
             messages = self.build_agent_messages(session)
             settings = self.build_agent_settings(effective_config)
             result = await self.agent_service.generate(messages, settings)
-        except Exception as exc:
+        except Exception:
             self.logger.exception("Agent error for guild %s", request.guild_id)
             if self.config.bot.save_failed_user_message:
                 self._save_session_best_effort(session)
