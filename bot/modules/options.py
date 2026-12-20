@@ -55,7 +55,8 @@ class Options:
                         not isinstance(settings["purposes"], list)
                         or not settings["purposes"]
                         or any(
-                            p not in DEFAULTS["models"] for p in settings["purposes"]
+                            p not in DEFAULTS["models"] and p != "image_generation"
+                            for p in settings["purposes"]
                         )
                     )
                 )
@@ -78,13 +79,21 @@ class Options:
         return self
 
     def supports(self, purpose, model):
-        return purpose in self.model_options.get(model, {}).get(
-            "purposes", DEFAULTS["models"]
-        )
+        purposes = self.model_options.get(model, {}).get("purposes")
+        if purposes is not None:
+            return purpose in purposes
+        if purpose == "image_generation":
+            return model == self.agent.image_model
+        if purpose == "embedding":
+            return (
+                model == self.options["models"]["embedding"]
+                or model not in self.model_options
+            )
+        return purpose in DEFAULTS["models"]
 
     def allows_model(self, purpose, model):
         settings = self.model_options.get(model)
-        if settings is None:
+        if settings is None and purpose != "image_generation":
             return model == self.effective(None, None)["models"][purpose]
         return self.supports(purpose, model)
 
@@ -96,7 +105,10 @@ class Options:
             output_limits={
                 p: self.output_limit(p) for p in opt["models"] if p != "embedding"
             },
-            agent={"temperature": self.agent.temperature},
+            agent={
+                "temperature": self.agent.temperature,
+                "image_model": self.agent.image_model,
+            },
             x_mcp=self.mcp.enabled and any(s.name == "xapi" for s in self.mcp.servers),
         )
         if repo:
@@ -110,6 +122,10 @@ class Options:
                         continue
                     if key.startswith("models.") and not self.supports(
                         key.split(".", 1)[1], value
+                    ):
+                        continue
+                    if key == "agent.image_model" and not self.supports(
+                        "image_generation", value
                     ):
                         continue
                     if key == "x_mcp" and not opt["x_mcp"]:

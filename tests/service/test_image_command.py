@@ -49,7 +49,10 @@ def ctx(tmp_path, monkeypatch):
     db.db.close()
 
 
-async def test_image_command_posts_png_and_meters_tokens(ctx):
+@pytest.mark.parametrize("model", ["gpt-image-2", "gpt-image-2.6-flare"])
+async def test_image_command_posts_png_and_meters_tokens(ctx, model):
+    if model != "gpt-image-2":
+        ctx.bot.app_config.save_guild(ctx.bot.repo, "1", {"agent.image_model": model})
     stream = io.BytesIO()
     Image.new("RGB", (2, 2), "blue").save(stream, format="PNG")
     data = stream.getvalue()
@@ -58,7 +61,7 @@ async def test_image_command_posts_png_and_meters_tokens(ctx):
     def respond(req):
         assert req.url.path.endswith("/images/generations")
         assert json.loads(req.content) == {
-            "model": "gpt-image-2",
+            "model": model,
             "prompt": "猫",
             "size": "1536x1024",
             "quality": "medium",

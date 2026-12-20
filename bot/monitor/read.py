@@ -114,7 +114,10 @@ def parameters(repo, config, g):
     }
     for purpose, limit in resolved["output_limits"].items():
         key = f"output_limits.{purpose}"
-        result[key] = {"value": limit, "source": "Guild" if key in overrides else "共通"}
+        result[key] = {
+            "value": limit,
+            "source": "Guild" if key in overrides else "共通",
+        }
     for attr in ("temperature", "max_tokens"):
         if attr == "temperature" and not config.model_options.get(
             resolved["models"]["chat"], {}
@@ -124,7 +127,12 @@ def parameters(repo, config, g):
             "value": resolved["agent"].get(attr, getattr(config.agent, attr)),
             "source": "Guild" if "agent." + attr in overrides else "共通",
         }
-    result["agent.image_model"] = {"value": config.agent.image_model, "source": "共通"}
+    result["agent.image_model"] = {
+        "value": resolved["agent"]["image_model"],
+        "source": "Guild"
+        if overrides.get("agent.image_model") == resolved["agent"]["image_model"]
+        else "共通",
+    }
     result["x_mcp"] = {
         "value": resolved["x_mcp"],
         "source": "Guild" if "x_mcp" in overrides else "共通",

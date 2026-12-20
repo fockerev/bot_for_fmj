@@ -147,8 +147,12 @@ if (editor) {
     input.id = label.htmlFor;
     input.name = key;
     if (field.type === "model") {
-      const choices = new Set([field.value,...field.choices]);
-      for (const value of choices) input.add(new Option(value,value));
+      if (!field.choices.includes(field.value)) {
+        const current = new Option(field.value+"（現在値・一覧外）",field.value);
+        current.disabled = true;
+        input.add(current);
+      }
+      for (const value of field.choices) input.add(new Option(value,value));
     } else if (field.type === "boolean") {
       input.add(new Option("有効","true"));
       input.add(new Option("無効","false"));
@@ -214,6 +218,11 @@ if (editor) {
         const rows = Object.entries(data.fields).filter(([key]) => key.split(".")[0] === prefix);
         if (!rows.length) continue;
         fields.append(node("h3",title));
+        if (prefix === "models") {
+          fields.append(node("small",data.models_checked
+            ? "OpenAIのモデル一覧と照合済みです。用途ごとの動作は未確認です。"
+            : "OpenAIのモデル一覧を取得できないため、設定ファイルの候補を表示しています。"));
+        }
         for (const [key,field] of rows) addField(key,field);
       }
     } catch (error) {

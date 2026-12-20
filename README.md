@@ -14,6 +14,7 @@ Python 3.14、discord.py、Microsoft Agent Framework Core 1.27.0 と OpenAI を�
 **APIキー設定後は料金表なしで有料APIを呼び出します。Bot側の予算上限・通知はありません。** 旧設定の usage や単価は無視します。
 
 - サーバー別にAPI応答の入力・出力トークンを記録し、毎月1日JSTに集計を切り替えます。Discordの /usage で用途別内訳、管理画面で月間合計を確認できます。使用量が返らない通信は集計対象外です。
+- モニターの「サーバー設定を編集」で用途別モデルと画像生成モデルを選択できます。BotのAPIキーで取得したOpenAIの一覧と設定ファイルの候補を照合します。取得できない場合は設定ファイルの候補を表示します。詳しくは[モデル設定](docs/v2/configuration.md)を参照してください。
 - 用途別の models は [既定値](bot/modules/defaults.yaml) を参照。画像生成は専用の agent.image_model を使用します。その他の生成系は未指定ならchat、chatはagent.modelを継承します。必要な場合だけ model_options にモデル名をキーとして max_input と temperature（送信の有無）を指定します。旧 prices の同名項目も引き継ぎます。任意の purposes 配列で用途を制限できます。例として `model_options: {custom: {purposes: [chat]}}` を指定すると、サーバーで選択した custom は画像解析などに継承されません。
 - 入力・画像・関連する会話は処理のため外部モデルへ送信される。検索やURL取得も外部通信を行う。運用前にメンバーに利用範囲を説明する。
 

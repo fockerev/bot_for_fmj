@@ -71,7 +71,7 @@ class Gateway:
     async def generate_image(self, g, r, prompt, size):
         async with self.client(g, r, "image_generation") as client:
             result = await client.images.generate(
-                model=self.config.agent.image_model,
+                model=self.config.effective(self.usage.db, g)["agent"]["image_model"],
                 prompt=prompt,
                 n=1,
                 size=size,
