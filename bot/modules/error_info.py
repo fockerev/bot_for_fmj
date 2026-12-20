@@ -8,6 +8,7 @@ import httpx
 import openai
 
 CODES = {
+    "moderation_blocked": "安全基準により画像を生成できませんでした。",
     "invalid_api_key": "APIキーが無効です。管理者に認証設定の確認を依頼してください。",
     "insufficient_quota": "APIの利用枠が不足しています。残高と利用上限を確認してください。",
     "rate_limit_exceeded": "APIの呼び出し上限に達しました。少し待って再試行してください。",

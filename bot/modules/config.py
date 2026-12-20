@@ -9,6 +9,9 @@ import yaml
 from .options import Options
 
 
+DEFAULT_IMAGE_MODEL = "gpt-image-2"
+
+
 class ConfigError(Exception):
     pass
 
@@ -20,6 +23,7 @@ class AgentConfig:
     max_tokens: int
     temperature: float
     image_detail: str
+    image_model: str = DEFAULT_IMAGE_MODEL
 
 
 @dataclass
@@ -115,6 +119,7 @@ class AppConfig(Options):
                     max_tokens=int(agent_data["max_tokens"]),
                     temperature=float(agent_data["temperature"]),
                     image_detail=str(agent_data["image_detail"]),
+                    image_model=agent_data["image_model"],
                 ),
                 bot=BotConfig(
                     history_size=int(bot_data["history_size"]),
@@ -138,6 +143,7 @@ def _validate_settings(agent, bot, mcp):
         raise ValueError("agent.provider must be openai")
     for key, value in (
         ("agent.model", agent["model"]),
+        ("agent.image_model", agent["image_model"]),
         ("bot.default_system_prompt", bot["default_system_prompt"]),
     ):
         if not isinstance(value, str) or not value.strip():
@@ -167,6 +173,7 @@ def _agent_data(data: dict[str, Any]) -> dict[str, Any]:
         agent["model"] = (
             gpt.get("gemini_model") if provider == "gemini" else gpt.get("openai_model")
         )
+    agent.setdefault("image_model", DEFAULT_IMAGE_MODEL)
     agent.setdefault("max_tokens", gpt.get("max_token", 4096))
     agent.setdefault("temperature", gpt.get("temperature", 1.0))
     agent.setdefault(

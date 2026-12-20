@@ -1,5 +1,6 @@
 """Account for each physical completion, including MAF function-call loops."""
 
+import base64
 import json
 import os
 import re
@@ -66,6 +67,24 @@ class Gateway:
                 timeout=60, transport=Meter(self.transport(), self.usage, g, r, purpose)
             ),
         )
+
+    async def generate_image(self, g, r, prompt, size):
+        async with self.client(g, r, "image_generation") as client:
+            result = await client.images.generate(
+                model=self.config.effective(self.usage.db, g)["agent"]["image_model"],
+                prompt=prompt,
+                n=1,
+                size=size,
+                quality="medium",
+                output_format="png",
+                timeout=180,
+            )
+        if not result.data or not result.data[0].b64_json:
+            raise ValueError("Missing image")
+        data = base64.b64decode(result.data[0].b64_json, validate=True)
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("Invalid image format")
+        return data
 
     async def __call__(self, g, r, purpose, text):
         opts = self.config.effective(self.usage.db, g)

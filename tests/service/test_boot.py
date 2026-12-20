@@ -60,12 +60,25 @@ async def test_cog(tmp_path):
     await cog.on_message(m)
     await cog.on_message(m)
     m.reply.assert_awaited_once()
-    m.id = 99
-    m.content = "<@9> 覚えて 猫好き"
-    await cog.on_message(m)
-    bot.memory.forget("5", [bot.repo.scalar("select id from memories")])
-    assert not bot.conversation.allowed("5", "1", "99", bot.repo.now())
-    assert bot.repo.scalar("select count(*) from turns where status='sent'") == 1
+    for i, phrase in enumerate(
+        (
+            "覚えて 猫好き",
+            "犬が好きって覚えといて",
+            "何覚えてる？",
+            "忘れてしまった",
+            "忘れて " + "a" * 32,
+            "訂正 " + "a" * 32 + " 内容",
+            "画像を生成して",
+        ),
+        start=1,
+    ):
+        m.id = 100 + i
+        m.content = "<@9> " + phrase
+        await cog.on_message(m)
+        assert m.reply.await_count == 1 + i
+        assert m.reply.await_args.args[0] == "hi"
+    assert not bot.repo.scalar("select count(*) from memories")
+    assert bot.repo.scalar("select count(*) from turns where status='sent'") == 8
     bot.repo.db.close()
 
 
@@ -85,7 +98,7 @@ async def check():
  cfg=AppConfig.load('setting.yaml')
  async with DiscordBot(cfg,setup_logging(cfg.logging),[],'!') as bot:
     await bot.setup_hook()
-    assert bot.repo.path.exists() and len(bot.tree.get_commands())==21 and bot.tree.get_command("memory_extract")
+    assert bot.repo.path.exists() and len(bot.tree.get_commands())==23 and all(bot.tree.get_command(n) for n in ("image","memory_edit","memory_extract"))
     bot.repo.ensure("1")
     bot.memory.public={("1","2")}
     bot.refresh_public()
@@ -155,15 +168,12 @@ async def test_forgotten_command_is_not_replayed(tmp_path):
     cfg = AppConfig.load("bot/setting.yaml")
     bot.memory = MemoryService(bot.repo, cfg, None)
     bot.conversation = ConversationService(bot.repo, cfg, bot.memory, None)
-    cog = ChatCog(bot)
-    msg = SimpleNamespace(id=123)
-
-    async def save():
-        return await cog.explicit(msg, "1", "2", "3", "覚えて 猫好き", AsyncMock())
-
-    await save()
-    bot.memory.forget("1", [bot.repo.scalar("select id from memories")])
-    await save()
+    mid = bot.memory.save("1", "2", "3", "猫好き", source_ids=["post:123"])
+    bot.memory.forget("1", [mid])
+    assert not bot.conversation.allowed("1", "2", "123", bot.repo.now())
+    send = AsyncMock()
+    await bot.conversation.ask("1", "2", "3", "123", "user", "覚えて 猫好き", send)
+    send.assert_not_awaited()
     assert not bot.repo.scalar("select count(*) from memories")
     bot.repo.db.close()
 

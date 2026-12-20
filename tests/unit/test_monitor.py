@@ -56,6 +56,7 @@ async def client(setup, monkeypatch):
     hasher = PasswordHasher(time_cost=1, memory_cost=1024)
     for name, password in (OWNER, OPERATOR):
         monkeypatch.setenv(f"MONITOR_{name.upper()}_HASH", hasher.hash(password))
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     app = create_app(*setup)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://localhost", auth=OWNER
@@ -240,7 +241,9 @@ async def test_register_guild_requires_owner_origin_and_membership(client, setup
     for value in ("0", "abc", "01", str(2**64)):
         result = await web.post(f"/api/guilds/{value}/register", headers=headers)
         assert result.status_code == 400
-    assert (await web.post("/api/guilds/22/register", headers=headers)).status_code == 404
+    assert (
+        await web.post("/api/guilds/22/register", headers=headers)
+    ).status_code == 404
     bot.is_ready = lambda: False
     assert (await web.post(endpoint, headers=headers)).status_code == 503
     bot.register_guild.assert_not_awaited()
@@ -269,6 +272,7 @@ async def test_edit_guild_parameters(client, setup):
         "models.chat": "gpt-4.1",
         "output_limits.chat": 2000,
         "tools.web_search": False,
+        "tools.image_generation": False,
         "conversation.continuation.enabled": True,
         "memory.idle_seconds": 90,
         "system_prompt": "短く答える",
@@ -333,3 +337,56 @@ async def test_settings_validation_is_atomic(client, setup):
     ).status_code == 200
     assert not cfg.effective(db, "1")["x_mcp"]
     assert cfg.effective(db, "10")["x_mcp"]
+
+
+async def test_project_model_choices(client, setup, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    bot, db, cfg = setup
+    bot.chat = SimpleNamespace(reset=lambda g: None)
+    web, _ = client
+    path = BASE + "settings"
+    monkeypatch.setenv("OPENAI_API_KEY", "offline")
+    fetch = AsyncMock(
+        return_value={
+            "gpt-6.3-astra",
+            "gpt-image-2.6-flare",
+            "text-embedding-3-large",
+            "unrelated",
+        }
+    )
+    monkeypatch.setattr("bot.monitor.models.fetch_models", fetch)
+    assert (await web.get(path, auth=OPERATOR)).status_code == 403
+    fetch.assert_not_called()
+    data = (await web.get(path)).json()["data"]
+    assert data["models_checked"]
+    fields = data["fields"]
+    assert fields["models.chat"]["value"] == "gpt-6.2-sol"
+    assert fields["models.chat"]["choices"] == ["gpt-6.3-astra"]
+    assert fields["models.embedding"]["choices"] == ["text-embedding-3-large"]
+    assert fields["agent.image_model"]["choices"] == ["gpt-image-2.6-flare"]
+    headers = {"Origin": "http://localhost", "X-Monitor-Action": "settings"}
+    payload = {"revision": 0, "changes": {"models.chat": "gpt-4.1"}}
+    assert (await web.post(path, json=payload, headers=headers)).status_code == 400
+    payload["changes"] = {"agent.image_model": "gpt-image-2.6-flare"}
+    assert (await web.post(path, json=payload, headers=headers)).status_code == 200
+    image = (await web.get(path)).json()["data"]["fields"]["agent.image_model"]
+    assert image["value"] == "gpt-image-2.6-flare" and image["source"] == "Guild"
+    assert cfg.effective(db, "10")["agent"]["image_model"] == "gpt-image-2"
+    fetch.assert_awaited_once()
+
+
+async def test_model_list_fallback(client, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setenv("OPENAI_API_KEY", "offline")
+    monkeypatch.setattr(
+        "bot.monitor.models.fetch_models", AsyncMock(side_effect=TimeoutError)
+    )
+    data = (await client[0].get(BASE + "settings")).json()["data"]
+    assert not data["models_checked"]
+    fields = data["fields"]
+    assert "gpt-5.4-mini" in fields["models.vision"]["choices"]
+    assert "gpt-image-2" not in fields["models.chat"]["choices"]
+    assert "text-embedding-3-small" not in fields["agent.image_model"]["choices"]
+    assert "gpt-6.2-sol" not in fields["models.embedding"]["choices"]

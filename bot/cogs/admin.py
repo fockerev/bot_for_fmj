@@ -3,6 +3,7 @@
 import json
 import re
 import time
+from typing import Literal
 
 import discord
 from discord import app_commands
@@ -17,9 +18,11 @@ LEVELS = {
             "config",
             "history",
             "search",
+            "image",
             "profile",
             "memory",
             "memory_add",
+            "memory_edit",
             "memory_extract",
             "memory_forget",
             "profile_reset",
@@ -159,7 +162,7 @@ def targets(bot, g, c, u, name, args, level):
         return frozenset(row[0] for row in db.rows(sql, g, *params))
 
     if name == "memory_forget":
-        requested = frozenset(args["ids"] if "ids" in args else [args["id"]])
+        requested = frozenset([args["id"]])
         for mid in requested:
             row = db.run(
                 "SELECT scope,subject_id,channel_id FROM memories WHERE guild_id=? AND id=?",
@@ -303,14 +306,6 @@ async def confirm(ctx, name, args, level):
     )
 
 
-async def confirm_forget(ctx, ids):
-    try:
-        level, _ = access(ctx.bot, ctx.guild, ctx.channel, ctx.author)
-        await confirm(ctx, "memory_forget", {"ids": tuple(ids)}, level)
-    except ValueError:
-        await ctx.send(DENIED, ephemeral=True)
-
-
 def describe(ctx, name, level, opt, g, c, u):
     bot = ctx.bot
     db = bot.repo
@@ -353,7 +348,7 @@ def describe(ctx, name, level, opt, g, c, u):
     return "\n".join(
         f"{mid} {text}"
         + (
-            "（以前の発言と異なります。変更する場合はBot宛に「訂正 ID 新しい内容」と送信してください）"
+            "（以前の発言と異なります。変更する場合は/memory_edit でIDと新しい内容を指定してください）"
             if db.scalar(
                 "SELECT 1 FROM memory_conflicts WHERE guild_id=? AND conflict_id=?",
                 g,
@@ -387,6 +382,16 @@ async def dispatch(ctx, name, **args):
             "usage",
         ):
             result = describe(ctx, name, level, opt, g, c, u) or "該当なし"
+        elif name == "image":
+            prompt = args["prompt"].strip()
+            if not prompt or len(prompt) > 4000:
+                raise ValueError
+            if not opt["tools"]["image_generation"]:
+                return await ctx.send("このサーバーでは画像生成が無効です。", ephemeral=True)
+            return await bot.chat.image(ctx, prompt, args["size"])
+        elif name == "memory_edit":
+            bot.memory.correct(g, c, u, args["id"], args["text"])
+            result = "記憶を訂正しました。"
         elif name == "search":
             if not args["query"].strip():
                 raise ValueError
@@ -469,6 +474,39 @@ class Admin(commands.Cog):
     ):
         await dispatch(
             ctx, "config_set_model", provider=provider, model=model, purpose=purpose
+        )
+
+    @app_commands.command(
+        description="指定した内容で画像を1枚生成し、このチャンネルに投稿します（API課金あり）"
+    )
+    @app_commands.describe(prompt="生成したい画像の説明", size="画像の向き")
+    async def image(
+        self,
+        interaction: discord.Interaction,
+        prompt: app_commands.Range[str, 1, 4000],
+        size: Literal["正方形", "横長", "縦長"] = "正方形",
+    ):
+        sizes = {"正方形": "1024x1024", "横長": "1536x1024", "縦長": "1024x1536"}
+        await dispatch(
+            await commands.Context.from_interaction(interaction),
+            "image",
+            prompt=prompt,
+            size=sizes[size],
+        )
+
+    @app_commands.command(description="このチャンネルの自分の記憶を訂正します")
+    @app_commands.describe(id="/profile に表示される記憶ID", text="訂正後の内容")
+    async def memory_edit(
+        self,
+        interaction: discord.Interaction,
+        id: str,
+        text: app_commands.Range[str, 1, 500],
+    ):
+        await dispatch(
+            await commands.Context.from_interaction(interaction),
+            "memory_edit",
+            id=id,
+            text=text,
         )
 
     @app_commands.command()

@@ -14,6 +14,7 @@ memory:
 tools:
   web_search: true
   url_reader: true
+  image_generation: true
   max_search_calls: 2
   max_images: 4
   max_image_bytes: 20971520

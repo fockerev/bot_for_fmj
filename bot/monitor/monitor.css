@@ -61,6 +61,7 @@ details {margin-top:10px}
 #fields div {padding:12px}
 #fields [data-changed=true] {border-color:#428bff}
 #fields label {display:block;font-weight:600}
+#fields > small {grid-column:1/-1}
 #fields small {font-weight:400}
 #fields input,#fields select,#fields textarea {box-sizing:border-box;width:100%;margin-top:8px;border:1px solid light-dark(#9aabc4,#526887);border-radius:6px;padding:8px;font:inherit}
 #fields button {padding:2px 0;border:none;color:light-dark(var(--accent),#8dc1ff);font-size:.8rem;margin-top:6px}

@@ -3,6 +3,7 @@ agent:
   model: gpt-6.2-sol
   max_tokens: 4096  # 生成1回あたりの共通上限
   image_detail: auto
+  image_model: gpt-image-2
 
 # 未指定の用途は agent.max_tokens を継承する。
 output_limits:
@@ -10,11 +11,40 @@ output_limits:
   summarization: 2048
   relevance: 512
 
-# temperature はモデルごとに送信可否を指定。旧モデルへの切り替えも許可する。
+# purposes 省略時は会話・解析などの汎用モデル。並び順はモニターの候補順。
 model_options:
+  gpt-6.3-astra: {temperature: false}
+  gpt-6.2-astra: {temperature: false}
+  gpt-6-astra: {temperature: false}
   gpt-6.2-sol: {temperature: false}
+  gpt-6.1-sol: {temperature: false}
+  gpt-6-sol: {temperature: false}
+  gpt-6.1-terra: {temperature: false}
+  gpt-6-luna: {temperature: false}
+  gpt-5.6-sol: {temperature: false}
+  gpt-5.6-terra: {temperature: false}
+  gpt-5.6-luna: {temperature: false}
+  gpt-5.5: {temperature: false}
+  gpt-5.4: {temperature: false}
   gpt-5.4-mini: {temperature: false}
+  gpt-5.4-nano: {temperature: false}
+  gpt-5.2: {temperature: false}
+  gpt-5.1: {temperature: false}
   gpt-4.1: {}
+  gpt-4.1-mini: {}
+  gpt-4o: {}
+  gpt-4o-mini: {}
+  text-embedding-3-small: {purposes: [embedding]}
+  text-embedding-3-large: {purposes: [embedding]}
+  text-embedding-ada-002: {purposes: [embedding]}
+  gpt-image-2.6-sunburst: {purposes: [image_generation]}
+  gpt-image-2.6-flare: {purposes: [image_generation]}
+  gpt-image-2.5-sunburst: {purposes: [image_generation]}
+  gpt-image-2.5-flare: {purposes: [image_generation]}
+  gpt-image-2: {purposes: [image_generation]}
+  gpt-image-1.5: {purposes: [image_generation]}
+  gpt-image-1-mini: {purposes: [image_generation]}
+  chatgpt-image-latest: {purposes: [image_generation]}
 
 bot:
   default_system_prompt: "自然な関西弁で答えてください。雑談は短く、説明を求められたら必要な詳しさで答えてください。"
@@ -28,6 +58,7 @@ conversation:
 tools:
   web_search: true
   url_reader: true
+  image_generation: true
 
 # X検索は任意。利用する場合は .env に X_BEARER_TOKEN を設定して有効化する。
 mcp:

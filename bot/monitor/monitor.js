@@ -20,6 +20,7 @@ const labels = {
   "conversation.continuation.max_turns":"継続上限（ターン）", "memory.idle_seconds":"抽出待機（秒）",
   "memory.batch_messages":"一括抽出件数","memory.retrieval_limit":"記憶検索件数",
   "memory.history_days":"履歴保存（日）","memory.image_days":"画像保存（日）",
+  "tools.image_generation":"画像生成","agent.image_model":"画像生成モデル",
   "tools.web_search":"Web 検索","tools.url_reader":"URL 読み取り","tools.max_images":"画像上限（枚）",
   "tools.max_search_calls":"検索回数上限","tools.max_image_bytes":"画像上限（バイト）",
   system_prompt:"固定人格",x_mcp:"X MCP",
@@ -146,8 +147,12 @@ if (editor) {
     input.id = label.htmlFor;
     input.name = key;
     if (field.type === "model") {
-      const choices = new Set([field.value,...field.choices]);
-      for (const value of choices) input.add(new Option(value,value));
+      if (!field.choices.includes(field.value)) {
+        const current = new Option(field.value+"（現在値・一覧外）",field.value);
+        current.disabled = true;
+        input.add(current);
+      }
+      for (const value of field.choices) input.add(new Option(value,value));
     } else if (field.type === "boolean") {
       input.add(new Option("有効","true"));
       input.add(new Option("無効","false"));
@@ -213,6 +218,11 @@ if (editor) {
         const rows = Object.entries(data.fields).filter(([key]) => key.split(".")[0] === prefix);
         if (!rows.length) continue;
         fields.append(node("h3",title));
+        if (prefix === "models") {
+          fields.append(node("small",data.models_checked
+            ? "OpenAIのモデル一覧と照合済みです。用途ごとの動作は未確認です。"
+            : "OpenAIのモデル一覧を取得できないため、設定ファイルの候補を表示しています。"));
+        }
         for (const [key,field] of rows) addField(key,field);
       }
     } catch (error) {

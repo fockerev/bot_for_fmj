@@ -73,7 +73,7 @@ def parameters(repo, config, g):
         "conversation.continuation.enabled conversation.continuation.timeout_seconds "
         "conversation.continuation.max_turns memory.idle_seconds memory.batch_messages "
         "memory.retrieval_limit memory.history_days memory.image_days tools.web_search "
-        "tools.url_reader tools.max_images tools.max_search_calls tools.max_image_bytes "
+        "tools.url_reader tools.image_generation tools.max_images tools.max_search_calls tools.max_image_bytes "
     )
     result = {}
     for key in fields.split():
@@ -114,7 +114,10 @@ def parameters(repo, config, g):
     }
     for purpose, limit in resolved["output_limits"].items():
         key = f"output_limits.{purpose}"
-        result[key] = {"value": limit, "source": "Guild" if key in overrides else "共通"}
+        result[key] = {
+            "value": limit,
+            "source": "Guild" if key in overrides else "共通",
+        }
     for attr in ("temperature", "max_tokens"):
         if attr == "temperature" and not config.model_options.get(
             resolved["models"]["chat"], {}
@@ -124,6 +127,12 @@ def parameters(repo, config, g):
             "value": resolved["agent"].get(attr, getattr(config.agent, attr)),
             "source": "Guild" if "agent." + attr in overrides else "共通",
         }
+    result["agent.image_model"] = {
+        "value": resolved["agent"]["image_model"],
+        "source": "Guild"
+        if overrides.get("agent.image_model") == resolved["agent"]["image_model"]
+        else "共通",
+    }
     result["x_mcp"] = {
         "value": resolved["x_mcp"],
         "source": "Guild" if "x_mcp" in overrides else "共通",

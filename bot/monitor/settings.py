@@ -19,10 +19,15 @@ NUMBERS = {
     "tools.max_image_bytes": (1, 52428800),
     "agent.temperature": (0, 2),
 }
-FLAGS = {"conversation.continuation.enabled", "tools.web_search", "tools.url_reader"}
+FLAGS = {
+    "conversation.continuation.enabled",
+    "tools.web_search",
+    "tools.url_reader",
+    "tools.image_generation",
+}
 
 
-def editor(repo, config, g):
+def editor(repo, config, g, available=None):
     base = config.effective(None, None)
     overrides = json.loads(
         repo.scalar("SELECT overrides_json FROM guild_settings WHERE guild_id=?", g)
@@ -39,15 +44,17 @@ def editor(repo, config, g):
             )
         elif key in FLAGS or (key == "x_mcp" and base["x_mcp"]):
             field.update(type="boolean")
-        elif key.startswith("models."):
-            purpose = key.split(".")[1]
-            choices = {base["models"][purpose]}
-            for model, options in config.model_options.items():
-                if purpose == "embedding" and "purposes" not in options:
-                    continue
-                if config.allows_model(purpose, model):
-                    choices.add(model)
-            field.update(type="model", choices=sorted(choices))
+        elif key.startswith("models.") or key == "agent.image_model":
+            section, name = key.split(".")
+            purpose = "image_generation" if section == "agent" else name
+            candidates = dict.fromkeys([base[section][name], *config.model_options])
+            choices = [
+                model
+                for model in candidates
+                if (available is None or model in available)
+                and config.allows_model(purpose, model)
+            ]
+            field.update(type="model", choices=choices)
         elif key == "system_prompt":
             field.update(type="text")
         else:
@@ -56,7 +63,11 @@ def editor(repo, config, g):
             key == "system_prompt" and field["source"] == "Guild"
         )
         fields[key] = field
-    return {"revision": repo.revision(g) or 0, "fields": fields}
+    return {
+        "revision": repo.revision(g) or 0,
+        "fields": fields,
+        "models_checked": available is not None,
+    }
 
 
 def validate_field(field, value):
@@ -72,7 +83,7 @@ def validate_field(field, value):
     return type(value) in (int, float) and field["min"] <= value <= field["max"]
 
 
-def save_settings(repo, config, g, payload):
+def save_settings(repo, config, g, payload, available=None):
     if not isinstance(payload, dict) or set(payload) != {"revision", "changes"}:
         raise ValueError
     changes = payload["changes"]
@@ -82,7 +93,7 @@ def save_settings(repo, config, g, payload):
         or not changes
     ):
         raise ValueError
-    current = editor(repo, config, g)
+    current = editor(repo, config, g, available)
     if payload["revision"] != current["revision"]:
         return False
     overrides = json.loads(

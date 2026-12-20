@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from jinja2 import Environment, FileSystemLoader
 
 from .errors import ErrorLog
+from .models import ModelCatalog
 from .read import read
 from .settings import editor, save_settings
 
@@ -197,6 +198,8 @@ def create_app(bot, repo, config):
             return failure(502)
         return success({"id": g, "added": added})
 
+    catalog = ModelCatalog()
+
     @app.api_route("/api/guilds/{g}/settings", methods=["GET", "POST"])
     async def guild_settings(request: Request, g: str):
         if request.state.role != "owner":
@@ -214,9 +217,9 @@ def create_app(bot, repo, config):
         if not any(str(x.id) == g for x in bot.guilds):
             return failure(404)
         if request.method == "GET":
-            return success(editor(repo, config, g))
+            return success(editor(repo, config, g, await catalog.available()))
         try:
-            if not save_settings(repo, config, g, payload):
+            if not save_settings(repo, config, g, payload, catalog.ids):
                 return failure(409)
         except ValueError:
             return failure(400)

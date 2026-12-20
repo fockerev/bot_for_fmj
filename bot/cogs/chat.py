@@ -1,10 +1,9 @@
+import io
 import re
 import time
 
 import discord
 from discord.ext import commands
-
-from .admin import confirm_forget
 
 if __package__ == "bot.cogs":
     from bot.modules.error_info import describe_error
@@ -31,10 +30,75 @@ class ChatCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.svc = bot.conversation
+        self.generating = set()
         bot.chat = self
 
     def reset(self, g):
         self.svc.reset(g)
+
+    async def image(self, ctx, prompt, size):
+        g = str(ctx.guild.id)
+        key = (g, ctx.author.id)
+        revision = self.bot.repo.revision(g) or 0
+
+        def can_upload():
+            member = ctx.guild.me
+            return (
+                self.can_send(ctx.channel, member)
+                and ctx.channel.permissions_for(member).attach_files
+            )
+
+        if not can_upload():
+            return await ctx.send(
+                "Botにメッセージ送信とファイル添付の権限が必要です。", ephemeral=True
+            )
+        if key in self.generating:
+            return await ctx.send(
+                "前の画像生成が終わるまでお待ちください。", ephemeral=True
+            )
+        self.generating.add(key)
+        try:
+            await ctx.defer()
+            if not can_upload() or (self.bot.repo.revision(g) or 0) != revision:
+                return await ctx.send(
+                    "権限または設定が変わったため、画像の生成を中止しました。"
+                )
+            try:
+                data = await self.svc.ai.generate_image(
+                    g, str(ctx.interaction.id), prompt, size
+                )
+            except Exception as exc:
+                info = describe_error(exc)
+                self.bot.app_logger.error(
+                    "Image generation failed",
+                    extra={
+                        "guild_id": g,
+                        "diagnostic": info,
+                        "error_type": type(exc).__name__,
+                    },
+                )
+                return await ctx.send(
+                    f"画像生成に失敗しました。{info}",
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            if not can_upload() or (self.bot.repo.revision(g) or 0) != revision:
+                return await ctx.send(
+                    "権限または設定が変わったため、画像の送信を中止しました。"
+                )
+            if len(data) > ctx.interaction.filesize_limit:
+                return await ctx.send(
+                    "生成画像がDiscordの添付サイズ上限を超えています。"
+                )
+            with io.BytesIO(data) as buffer:
+                file = discord.File(buffer, filename="generated.png")
+                try:
+                    await ctx.send(
+                        file=file, allowed_mentions=discord.AllowedMentions.none()
+                    )
+                finally:
+                    file.close()
+        finally:
+            self.generating.discard(key)
 
     async def search(self, ctx, query):
         g = str(ctx.guild.id)
@@ -122,38 +186,6 @@ class ChatCog(commands.Cog):
         except discord.HTTPException:
             return []
 
-    async def explicit(self, m, g, c, u, text, send):
-        if self.bot.repo.scalar(
-            "SELECT 1 FROM excluded_posts WHERE guild_id=? AND discord_id=?",
-            g,
-            str(m.id),
-        ):
-            return True
-        correction = re.fullmatch(r"訂正\s+([a-f0-9]{32})\s+(.{1,500})", text)
-        forget = re.fullmatch(r"(?:忘れて|忘却)\s+([a-f0-9]{32})", text)
-        save = re.fullmatch(
-            r"覚えて[：:\s]+(.{1,500})|(.{1,500}?)って覚え(?:て|といて)", text
-        )
-        if correction:
-            self.bot.memory.correct(
-                g, c, u, *correction.groups(), source_ids=["post:" + str(m.id)]
-            )
-            await send("記憶を訂正しました。")
-        elif forget:
-            await confirm_forget(await self.bot.get_context(m), [forget[1]])
-        elif save:
-            self.bot.memory.save(
-                g, c, u, (save[1] or save[2]).strip(), source_ids=["post:" + str(m.id)]
-            )
-            await send("覚えました。")
-        elif "忘れて" in text or "何覚えて" in text:
-            await send(
-                "自分の記憶は /profile で確認し、/memory_forget で削除できます。"
-            )
-        else:
-            return False
-        return True
-
     @commands.Cog.listener()
     async def on_message(self, m):
         if (
@@ -189,12 +221,6 @@ class ChatCog(commands.Cog):
                 ids.append(str(post.id))
             return ids
 
-        async def acknowledge(text):
-            # The synchronous memory edit may itself have advanced the revision.
-            nonlocal received_revision
-            received_revision = self.bot.repo.revision(g) or 0
-            return await send(text)
-
         async with self.svc.lock(g, c):
             try:
                 if not allowed():
@@ -213,8 +239,6 @@ class ChatCog(commands.Cog):
                 if not direct and not self.svc.eligible(g, c, u):
                     return
                 text = re.sub(pattern, "", m.content).strip()
-                if direct and await self.explicit(m, g, c, u, text, acknowledge):
-                    return
                 async with m.channel.typing():
                     recent = await self.recent(m, g, c)
                     if not allowed():
