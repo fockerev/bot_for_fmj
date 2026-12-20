@@ -98,7 +98,7 @@ async def check():
  cfg=AppConfig.load('setting.yaml')
  async with DiscordBot(cfg,setup_logging(cfg.logging),[],'!') as bot:
     await bot.setup_hook()
-    assert bot.repo.path.exists() and len(bot.tree.get_commands())==24 and all(bot.tree.get_command(n) for n in ("image","memory_edit","memory_extract","channel_rag"))
+    assert bot.repo.path.exists() and len(bot.tree.get_commands())==25 and all(bot.tree.get_command(n) for n in ("image","memory_edit","memory_extract","channel_rag","panel"))
     bot.repo.ensure("1")
     bot.memory.public={("1","2")}
     bot.refresh_public()
