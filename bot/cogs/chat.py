@@ -5,6 +5,8 @@ import time
 import discord
 from discord.ext import commands
 
+from .channel_rag import ChannelRag
+
 if __package__ == "bot.cogs":
     from bot.modules.error_info import describe_error
 else:
@@ -30,6 +32,7 @@ class ChatCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.svc = bot.conversation
+        self.rag = ChannelRag(bot)
         self.generating = set()
         bot.chat = self
 
@@ -198,9 +201,12 @@ class ChatCog(commands.Cog):
             return
         g, c, u, r = map(str, (m.guild.id, m.channel.id, m.author.id, m.id))
 
+        related = []
         received_revision = self.bot.repo.revision(g) or 0
 
         def allowed():
+            if related and not self.rag.allowed(m, related):
+                return False
             return (
                 (self.bot.repo.revision(g) or 0) == received_revision
             ) and self.can_send(m.channel, m.guild.me)
@@ -243,6 +249,12 @@ class ChatCog(commands.Cog):
                     recent = await self.recent(m, g, c)
                     if not allowed():
                         return
+                    ignored = {r, *(post for post, _, _ in recent)}
+                    if origin:
+                        ignored.add(str(origin.id))
+                    related = await self.rag.related(m, text, ignored)
+                    if not allowed():
+                        return
                     await self.svc.handle(
                         g,
                         c,
@@ -253,6 +265,7 @@ class ChatCog(commands.Cog):
                         send,
                         direct=direct,
                         recent=recent,
+                        related=related,
                         reference=(
                             str(origin.id),
                             origin.author.display_name + ": " + origin.content,
@@ -283,4 +296,6 @@ class ChatCog(commands.Cog):
 
 
 async def setup(bot):
-    await bot.add_cog(ChatCog(bot))
+    chat = ChatCog(bot)
+    await bot.add_cog(chat)
+    await bot.add_cog(chat.rag)

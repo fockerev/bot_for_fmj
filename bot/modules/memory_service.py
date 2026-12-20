@@ -289,6 +289,7 @@ class MemoryService(Worker):
                 g,
                 c,
             )
+            r.run("DELETE FROM rag_posts WHERE guild_id=? AND channel_id=?", g, c)
             r.run("DELETE FROM summaries WHERE guild_id=? AND channel_id=?", g, c)
             self._drop_turns(
                 g,

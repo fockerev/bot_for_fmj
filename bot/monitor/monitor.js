@@ -40,9 +40,81 @@ function format(value) {
   if (typeof value === "boolean") return value ? "はい" : "いいえ";
   return value ?? "—";
 }
+const ragBar = document.querySelector("#rag-bar");
+const ragFilter = document.querySelector("#rag-filter");
+const ragLimit = document.querySelector("#rag-limit");
+let ragSaving = false;
+function renderRag(data) {
+  const target = guild.value;
+  const status = ragBar.querySelector("[role=status]");
+  function show() {
+    const query = ragFilter.value.trim().toLowerCase();
+    const rows = data.channels.filter(row => (row.name+" "+row.id).toLowerCase().includes(query));
+    const grid = node("section");
+    grid.id = "rag-list";
+    main.replaceChildren(grid);
+    if (!rows.length) grid.append(node("p","該当するチャンネルがありません。"));
+    for (const row of rows) {
+      const card = node("div");
+      const title = node("h2",row.name);
+      const badge = node("strong",row.enabled ? "有効" : "無効");
+      if (row.enabled) card.className = "enabled";
+      card.append(badge,title,node("h3",row.id+" · 登録 "+row.count+"件"));
+      card.append(node("p",row.shared ? "参照範囲　サーバー全体" : "参照範囲　この場所のみ"));
+      if (!row.available) card.append(node("p","閲覧・履歴・送信権限やスレッドの状態を確認してください。"));
+      if (row.busy) card.append(node("p","取り込み中です。更新して状態を確認してください。"));
+      function button(action,label) {
+        const btn = node("button",label);
+        btn.disabled = ragSaving || (action !== "disable" && (!row.available || row.busy ||
+          (action === "import" && ragLimit.value === "0")));
+        btn.onclick = async () => {
+          if (ragSaving || target !== guild.value) return;
+          const limit = Number(ragLimit.value);
+          const message = action === "disable"
+            ? "雑談検索を停止して、この場所の検索データをすべて削除しますか？対話履歴と長期記憶は残ります。"
+            : (limit ? "直近"+limit+"件を調べます。" : "新着だけを対象にします。")+(row.shared ? "同じサーバー内のどこからでも参照できます。" : "")+"チャンネルに通知して実行しますか？";
+          if (!confirm(row.name+"（"+row.id+"）\n"+message)) return;
+          ragSaving = true;
+          grid.inert = true;
+          ragLimit.disabled = ragFilter.disabled = true;
+          status.textContent = row.name+" を変更中…";
+          let result;
+          try {
+            const response = await fetch("/api/guilds/"+target+"/rag",{
+              method:"POST",headers:{"Content-Type":"application/json","X-Monitor-Action":"rag"},
+              body:JSON.stringify({channel:row.id,action,limit,revision:data.revision})
+            });
+            result = response.ok ? (await response.json()).data.message :
+              response.status === 409 ? "状態が変わりました。最新の一覧を確認してください。" :
+              "変更できませんでした。Botの権限と参加状況を確認してください。";
+          } catch {
+            result = "接続が切れました。更新して状態を確認してください。";
+          } finally {
+            ragSaving = false;
+            ragLimit.disabled = ragFilter.disabled = false;
+            if (tab === "rag") {
+              status.textContent = guild.value === target ? row.name+" "+result : "";
+              load();
+            }
+          }
+        };
+        card.append(btn);
+      }
+      if (row.enabled) {
+        button("import","追加取り込み");
+        button("disable","停止・削除");
+      } else button("enable","有効にする");
+      grid.append(card);
+    }
+  }
+  ragFilter.oninput = ragLimit.onchange = show;
+  show();
+}
+
 function render(data, tab) {
   main.replaceChildren();
   if (editBar) editBar.hidden = tab !== "parameters";
+  if (tab === "rag") { ragBar.hidden = false; return renderRag(data); }
   if (tab === "errors") main.append(node("p","再起動時にエラー履歴は消去されます。"));
   if (Array.isArray(data) && !data.length) main.append(node("p","該当なし"));
   for (const row of Array.isArray(data) ? data : [data]) {
@@ -305,10 +377,16 @@ async function load(relist = false) {
     main.textContent = "取得できませんでした。接続を確認してください。";
     refresh.textContent = "再試行";
   } finally {
-    if (!signal.aborted) timer = setTimeout(load, Number(root.dataset.interval)*1000);
+    if (!signal.aborted && tab !== "rag") timer = setTimeout(load, Number(root.dataset.interval)*1000);
   }
 }
 function switchView() {
+  if (ragBar) {
+    ragBar.hidden = true;
+    ragBar.querySelector("[role=status]").textContent = "";
+    ragFilter.value = "";
+    ragFilter.oninput = ragLimit.onchange = null;
+  }
   if (editBar) {
     editBar.hidden = true;
     editBar.querySelector("span").textContent = "";

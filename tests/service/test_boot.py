@@ -98,7 +98,7 @@ async def check():
  cfg=AppConfig.load('setting.yaml')
  async with DiscordBot(cfg,setup_logging(cfg.logging),[],'!') as bot:
     await bot.setup_hook()
-    assert bot.repo.path.exists() and len(bot.tree.get_commands())==23 and all(bot.tree.get_command(n) for n in ("image","memory_edit","memory_extract"))
+    assert bot.repo.path.exists() and len(bot.tree.get_commands())==24 and all(bot.tree.get_command(n) for n in ("image","memory_edit","memory_extract","channel_rag"))
     bot.repo.ensure("1")
     bot.memory.public={("1","2")}
     bot.refresh_public()
@@ -305,12 +305,16 @@ async def test_monitor_registration_sync_and_restart(tmp_path, monkeypatch):
 def test_command_guilds_upgrade_keeps_v2_data(tmp_path):
     repo = Repository(tmp_path)
     repo.ensure("7")
+    repo.run("DROP TRIGGER rag_exclude")
+    for table in ("rag_fts", "rag_posts", "rag_channels"):
+        repo.run(f"DROP TABLE {table}")
     repo.run("DROP TABLE command_guilds")
     repo.run("PRAGMA user_version=2")
     repo.db.close()
     upgraded = Repository(tmp_path)
     try:
-        assert upgraded.scalar("PRAGMA user_version") == 3
+        assert upgraded.scalar("PRAGMA user_version") == 4
+        assert not upgraded.rows("SELECT * FROM rag_channels")
         assert upgraded.scalar("SELECT guild_id FROM guilds") == "7"
         assert not upgraded.rows("SELECT guild_id FROM command_guilds")
     finally:

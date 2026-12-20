@@ -154,6 +154,7 @@ class Worker:
         for (g,) in r.rows("SELECT guild_id FROM guilds"):
             cfg = self.config.effective(r, g)["memory"]
             with r.tx():
+                r.run("DELETE FROM rag_posts WHERE guild_id=? AND created_at<=?", g, now - cfg["history_days"] * 86400)
                 r.run("DELETE FROM memories WHERE guild_id=? AND expires_at<=?", g, now)
                 for aid, path, ts, desc in r.rows(
                     "SELECT id,relative_path,created_at,description FROM attachments WHERE guild_id=? AND relative_path IS NOT NULL AND message_id IN (SELECT id FROM messages WHERE guild_id=attachments.guild_id AND channel_id!='legacy')",
