@@ -73,7 +73,7 @@ def parameters(repo, config, g):
         "conversation.continuation.enabled conversation.continuation.timeout_seconds "
         "conversation.continuation.max_turns memory.idle_seconds memory.batch_messages "
         "memory.retrieval_limit memory.history_days memory.image_days tools.web_search "
-        "tools.url_reader tools.max_images tools.max_search_calls tools.max_image_bytes "
+        "tools.url_reader tools.image_generation tools.max_images tools.max_search_calls tools.max_image_bytes "
     )
     result = {}
     for key in fields.split():
@@ -124,6 +124,7 @@ def parameters(repo, config, g):
             "value": resolved["agent"].get(attr, getattr(config.agent, attr)),
             "source": "Guild" if "agent." + attr in overrides else "共通",
         }
+    result["agent.image_model"] = {"value": config.agent.image_model, "source": "共通"}
     result["x_mcp"] = {
         "value": resolved["x_mcp"],
         "source": "Guild" if "x_mcp" in overrides else "共通",

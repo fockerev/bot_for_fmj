@@ -19,7 +19,12 @@ NUMBERS = {
     "tools.max_image_bytes": (1, 52428800),
     "agent.temperature": (0, 2),
 }
-FLAGS = {"conversation.continuation.enabled", "tools.web_search", "tools.url_reader"}
+FLAGS = {
+    "conversation.continuation.enabled",
+    "tools.web_search",
+    "tools.url_reader",
+    "tools.image_generation",
+}
 
 
 def editor(repo, config, g):

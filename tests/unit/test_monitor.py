@@ -269,6 +269,7 @@ async def test_edit_guild_parameters(client, setup):
         "models.chat": "gpt-4.1",
         "output_limits.chat": 2000,
         "tools.web_search": False,
+        "tools.image_generation": False,
         "conversation.continuation.enabled": True,
         "memory.idle_seconds": 90,
         "system_prompt": "短く答える",

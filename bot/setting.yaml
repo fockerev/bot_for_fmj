@@ -3,6 +3,7 @@ agent:
   model: gpt-6.2-sol
   max_tokens: 4096  # 生成1回あたりの共通上限
   image_detail: auto
+  image_model: gpt-image-2
 
 # 未指定の用途は agent.max_tokens を継承する。
 output_limits:
@@ -28,6 +29,7 @@ conversation:
 tools:
   web_search: true
   url_reader: true
+  image_generation: true
 
 # X検索は任意。利用する場合は .env に X_BEARER_TOKEN を設定して有効化する。
 mcp:

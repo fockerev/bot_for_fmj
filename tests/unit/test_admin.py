@@ -246,14 +246,13 @@ async def test_purge(ctx):
 
 
 @pytest.mark.parametrize("target", ["mine", "other"])
-async def test_forget_from_chat(ctx, target):
-    from bot.cogs.admin import confirm_forget
+async def test_forget_from_slash_command(ctx, target):
+    from bot.cogs.admin import dispatch
     from bot.modules.memory_service import MemoryService
 
     db = ctx.bot.repo
     ctx.bot.memory = MemoryService(db, ctx.bot.app_config, None)
-    ctx.interaction = None
-    await confirm_forget(ctx, [target])
+    await dispatch(ctx, "memory_forget", id=target)
     assert db.scalar("SELECT COUNT(*) FROM memories") == 2
     text, opts = ctx.replies[-1]
     if target == "other":
@@ -330,3 +329,16 @@ async def test_memory_extract_command(ctx, level, visible):
     else:
         assert text == "この操作を実行できません"
         assert db.scalar("SELECT count(*) FROM background_jobs") == 0
+
+
+async def test_memory_edit_is_private_and_scoped(ctx):
+    from bot.cogs.admin import dispatch
+    from bot.modules.memory_service import MemoryService
+
+    db = ctx.bot.repo
+    ctx.bot.memory = MemoryService(db, ctx.bot.app_config, None)
+    await dispatch(ctx, "memory_edit", id="other", text="changed")
+    assert db.scalar("SELECT text FROM memories WHERE id='other'") == "private"
+    await dispatch(ctx, "memory_edit", id="mine", text="changed")
+    assert db.scalar("SELECT text FROM memories WHERE id='mine'") == "changed"
+    assert ctx.replies[-1][1]["ephemeral"]

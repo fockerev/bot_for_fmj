@@ -20,6 +20,7 @@ const labels = {
   "conversation.continuation.max_turns":"継続上限（ターン）", "memory.idle_seconds":"抽出待機（秒）",
   "memory.batch_messages":"一括抽出件数","memory.retrieval_limit":"記憶検索件数",
   "memory.history_days":"履歴保存（日）","memory.image_days":"画像保存（日）",
+  "tools.image_generation":"画像生成","agent.image_model":"画像生成モデル",
   "tools.web_search":"Web 検索","tools.url_reader":"URL 読み取り","tools.max_images":"画像上限（枚）",
   "tools.max_search_calls":"検索回数上限","tools.max_image_bytes":"画像上限（バイト）",
   system_prompt:"固定人格",x_mcp:"X MCP",

@@ -23,6 +23,7 @@
 | agent.model | gpt-6.2-sol | 生成系の共通モデル。gpt-5.4-mini、gpt-4.1 への手動切替も可能。自動切替はしない |
 | agent.max_tokens | 4096（省略可） | 生成1回の共通上限。会話の出力枠は履歴を入力に収める際にも使用 |
 | output_limits | memory_extraction と summarization は2048、relevance は512 | 設定した用途だけ上書きする。chat、vision、web_search は配布時に共通上限を継承。embedding は対象外。正整数のみ指定可能 |
+| agent.image_model | gpt-image-2 | /image の専用モデル。OpenAI Images APIのPNG出力とmedium品質に対応するモデルを指定 |
 | agent.image_detail | auto | 画像の解像度を自動選択。lowより利用量が増える場合がある |
 | model_options | gpt-6.2-sol と gpt-5.4-mini は temperature 送信なし | モデル固有の引数を分離。旧モデル用の温度は既定1.0 |
 | bot | 関西弁、失敗入力を保存 | 既存の人格を維持。失敗した入力の保存が不要なら save_failed_user_message を false にする |
@@ -50,6 +51,7 @@ memory:
 tools:
   web_search: true
   url_reader: true
+  image_generation: true  # /image の有効化。サーバー別にモニターで変更可能
   max_search_calls: 2
   max_images: 4
   max_image_bytes: 20971520
