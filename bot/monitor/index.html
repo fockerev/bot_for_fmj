@@ -27,10 +27,19 @@
 <nav>
 <button data-tab="overview" aria-pressed="true">概要</button>
 <button data-tab="parameters">設定値</button>
-{% if owner %}<button data-tab="history">対話履歴</button>{% endif %}
+{% if owner %}<button data-tab="rag">雑談検索</button><button data-tab="history">対話履歴</button>{% endif %}
 <button data-tab="errors">エラー</button>
 </nav>
 {% if owner %}
+<aside id="rag-bar" hidden>
+<h2>雑談検索の取り込み元</h2>
+<p>選択した公開チャンネルの履歴は、取り込みを有効にしていない場所を含め、同じサーバー全体で参照できます。非公開・年齢制限付きの履歴はその場所に限定します。有効化・追加取り込み時はチャンネルに通知します。関連する投稿と表示名を回答時にOpenAIへ送信します。スレッドは個別に設定します。</p>
+<label>遡る投稿数 <select id="rag-limit">
+<option value="0">新着のみ</option><option value="100">100件</option><option value="500" selected>500件</option><option value="1000">1,000件</option><option value="5000">5,000件</option>
+</select></label>
+<label>絞り込み <input type="search" id="rag-filter" placeholder="チャンネル名・ID"></label>
+<p role="status"></p>
+</aside>
 <aside id="edit-bar" hidden><button id="edit">サーバー設定を編集</button> <span role="status"></span></aside>
 <dialog id="editor" aria-labelledby="edit-title">
 <form id="settings">

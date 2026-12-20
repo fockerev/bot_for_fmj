@@ -390,3 +390,82 @@ async def test_model_list_fallback(client, monkeypatch):
     assert "gpt-image-2" not in fields["models.chat"]["choices"]
     assert "text-embedding-3-small" not in fields["agent.image_model"]["choices"]
     assert "gpt-6.2-sol" not in fields["models.embedding"]["choices"]
+
+
+async def test_channel_rag_owner_controls(client, setup):
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock
+
+    from bot.cogs.channel_rag import ChannelRag
+
+    web, _ = client
+    bot, db, cfg = setup
+    guild = bot.guilds[1]
+    guild.me = object()
+    guild.threads = []
+    guild.default_role = object()
+    permission = SimpleNamespace(
+        view_channel=True, read_message_history=True, send_messages=True
+    )
+    channel = SimpleNamespace(
+        id=42,
+        name="ゲーム",
+        is_nsfw=lambda: False,
+        overwrites={},
+        guild=guild,
+        permissions_for=lambda _: permission,
+        send=AsyncMock(),
+    )
+
+    async def history(**kwargs):
+        assert kwargs["limit"] == 100
+        yield SimpleNamespace(
+            guild=guild,
+            channel=channel,
+            id=100,
+            author=SimpleNamespace(bot=False),
+            content="秘密の投稿",
+            is_system=lambda: False,
+            webhook_id=None,
+            created_at=datetime.now(UTC),
+        )
+
+    channel.history = history
+    guild.text_channels = [channel]
+    bot.repo, bot.app_config, bot.command_prefix = db, cfg, "/"
+    bot.conversation = SimpleNamespace(allowed=lambda *args: True)
+    bot.chat = SimpleNamespace(rag=ChannelRag(bot))
+    path = BASE + "rag"
+    headers = {"Origin": "http://localhost", "X-Monitor-Action": "rag"}
+    payload = {"action": "enable", "limit": 0, "channel": "42", "revision": 0}
+
+    async def post(**changes):
+        return await web.post(path, json=payload | changes, headers=headers)
+
+    assert (await web.get(path, auth=OPERATOR)).status_code == 403
+    assert (
+        await web.post(path, json=payload, headers=headers, auth=OPERATOR)
+    ).status_code == 403
+    assert (await web.post(path, json=payload)).status_code == 403
+    assert (await post(channel="43")).status_code == 403
+    assert (await post(limit=5001)).status_code == 400
+    assert (await post(limit=True)).status_code == 400
+    assert (await post(action="unknown")).status_code == 400
+    permission.read_message_history = False
+    assert (await post()).status_code == 403
+    permission.read_message_history = True
+    channel.send.assert_not_called()
+    assert (await post()).status_code == 200
+    channel.send.assert_awaited_once()
+    assert (await post()).status_code == 409
+    assert (await post(action="import", limit=100)).status_code == 200
+    result = await web.get(path)
+    assert "秘密の投稿" not in result.text
+    row = result.json()["data"]["channels"][0]
+    assert row["enabled"] and row["count"] == 1 and row["name"] == "#ゲーム"
+    guild.text_channels = []
+    assert not (await web.get(path)).json()["data"]["channels"][0]["available"]
+    assert (await post(action="disable", revision=3)).status_code == 409
+    assert (await post(action="disable")).status_code == 200
+    assert not db.scalar("SELECT count(*) FROM rag_fts")
+    assert not db.scalar("SELECT count(*) FROM rag_channels")

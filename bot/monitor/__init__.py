@@ -18,6 +18,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from jinja2 import Environment, FileSystemLoader
 
+from . import rag
 from .errors import ErrorLog
 from .models import ModelCatalog
 from .read import read
@@ -127,7 +128,7 @@ def create_app(bot, repo, config):
                 if await asyncio.to_thread(verify, hashes[other], password):
                     return failure(401)
                 distinct = True
-        action = re.fullmatch(r"/api/guilds/[^/]+/(register|settings)", request.url.path)
+        action = re.fullmatch(r"/api/guilds/[^/]+/(register|settings|rag)", request.url.path)
         if request.method == "POST" and action:
             if (
                 role != "owner"
@@ -225,6 +226,34 @@ def create_app(bot, repo, config):
             return failure(400)
         bot.chat.reset(g)
         return success({"saved": True})
+
+    @app.api_route("/api/guilds/{g}/rag", methods=["GET", "POST"])
+    async def rag_settings(request: Request, g: str):
+        if request.state.role != "owner":
+            return failure(403)
+        if request.method == "POST":
+            if request.headers.get("content-type", "").split(";")[0] != "application/json":
+                return failure(415)
+            try:
+                payload = await request.json()
+            except ValueError:
+                return failure(400)
+        if not bot.is_ready():
+            return failure(503)
+        guild = next((x for x in bot.guilds if str(x.id) == g), None)
+        if guild is None:
+            return failure(404)
+        if request.method == "GET":
+            return success(rag.listing(repo,guild,bot.chat.rag))
+        try:
+            message = await rag.change(repo,guild,bot.chat.rag,payload)
+        except PermissionError:
+            return failure(403)
+        except ValueError:
+            return failure(400)
+        except RuntimeError:
+            return failure(409)
+        return success({"message": message})
 
     @app.get("/api/guilds/{g}/{tab}")
     async def details(request: Request, g: str, tab: str):

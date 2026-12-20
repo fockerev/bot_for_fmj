@@ -68,3 +68,14 @@ details {margin-top:10px}
 #settings footer {position:sticky;bottom:0;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;background:light-dark(var(--bg),#091323);padding:14px 0;margin-top:10px;border-top:1px solid var(--muted)}
 #settings footer p {margin-right:auto}
 #settings button:disabled {opacity:.5;cursor:default}
+#rag-bar {margin:16px 0}
+#rag-bar p,#rag-list p {font-size:.9rem;margin:8px 0}
+#rag-bar label {display:inline-block;margin:8px 12px 0 0}
+#rag-filter {font:inherit;padding:8px;border:1px solid var(--muted);border-radius:8px;max-width:100%;box-sizing:border-box}
+#rag-list {grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr))}
+#rag-list strong {float:right;font-size:.85rem}
+#rag-list .enabled {border-color:#428bff}
+#rag-list .enabled strong {color:light-dark(var(--accent),#8dc1ff)}
+#rag-list h2 {margin:0 0 6px}
+#rag-list button {margin:6px 6px 0 0;font-size:.9rem}
+#rag-list button:disabled {opacity:.55;cursor:default}

@@ -20,6 +20,10 @@ from modules.config import AppConfig
 from modules.memory_service import MemoryService
 db=Repository("data")
 db.ensure("1","2")
+from modules import channel_rag
+db.run("INSERT INTO rag_channels VALUES(?,?)","1","2")
+with db.tx():
+    channel_rag.store(db,"1","2",123,db.now(),"集合は新宿")
 db.run("insert into characters values('1','fixed',0)")
 db.run("insert into turns values('1','42','2','sent',?,?,100,'[]')", db.now(),db.now())
 mid=db.message("1","2","42","user","question",db.now(),"3")
@@ -41,6 +45,8 @@ from modules.config import AppConfig
 from main import DiscordBot
 import logging
 db=Repository("data")
+from modules import channel_rag
+assert channel_rag.search(db,"1",["2"],"3","集合場所",0,set())==[("2",123)]
 assert db.scalar("select system_prompt from characters")=="fixed"
 assert db.scalar("select count(*) from messages where request_id='42'")==2
 path,sha=db.rows("select relative_path,sha256 from attachments")[0]
@@ -62,7 +68,7 @@ async def check():
     db.db.close()
     async with DiscordBot(cfg,logging.getLogger(),[],"!") as bot:
         await bot.setup_hook()
-        assert len(bot.tree.get_commands())==23 and all(bot.tree.get_command(n) for n in ("image","memory_edit","memory_extract"))
+        assert len(bot.tree.get_commands())==24 and all(bot.tree.get_command(n) for n in ("image","memory_edit","memory_extract","channel_rag"))
 asyncio.run(check())
 print("T01 OK")
 PY

@@ -193,6 +193,7 @@ def targets(bot, g, c, u, name, args, level):
     if name == "history_reset":
         result = set()
         for table, key in (
+            ("rag_posts", "post_id"),
             ("turns", "request_id"),
             ("summaries", "id"),
             ("messages", "id"),
@@ -212,10 +213,11 @@ def targets(bot, g, c, u, name, args, level):
                 c,
             )
         )
-        return "このチャンネルの対話・画像・要約", result
+        return "このチャンネルの対話・画像・要約・雑談検索データ", result
     if name == "guild_purge":
         result = set()
         for table, key in (
+            ("rag_posts", "post_id"),
             ("turns", "request_id"),
             ("summaries", "id"),
             ("messages", "id"),

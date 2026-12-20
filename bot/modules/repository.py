@@ -10,6 +10,7 @@ from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from . import channel_rag
 from .chat_models import ChatMessage
 from .guild_config import GuildSpecificConfig
 
@@ -30,7 +31,7 @@ class Repository:
         self.run("PRAGMA foreign_keys=ON")
         self.run("PRAGMA journal_mode=WAL")
         version = self.scalar("PRAGMA user_version")
-        if version > 3:
+        if version > 4:
             raise RuntimeError("Unknown schema")
         if not version:
             self.db.executescript(
@@ -47,6 +48,9 @@ class Repository:
             if version < 3:
                 self.run("CREATE TABLE command_guilds(guild_id TEXT PRIMARY KEY NOT NULL)")
                 self.run("PRAGMA user_version=3")
+            if version < 4:
+                channel_rag.migrate(self)
+                self.run("PRAGMA user_version=4")
             self.run(
                 "UPDATE turns SET status='failed' WHERE status IN ('pending','processing')"
             )

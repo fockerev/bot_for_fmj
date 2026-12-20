@@ -65,6 +65,7 @@ class ConversationService:
         *,
         direct=True,
         recent=(),
+        related=(),
         reference=None,
         attachments=(),
         reply_images=(),
@@ -173,7 +174,7 @@ class ConversationService:
                                 )
                             )
                 messages = await self.context_builder.build(
-                    g, c, u, r, name, text, opt, recent, reference, extra
+                    g, c, u, r, name, text, opt, recent, reference, extra, related
                 )
                 check()
                 answer, tools = await self.ai.chat(g, r, messages, force, recall)
