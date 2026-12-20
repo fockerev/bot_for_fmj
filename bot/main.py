@@ -114,6 +114,7 @@ class DiscordBot(commands.Bot):
 
     async def setup_hook(self):
         await self.load_extension("cogs.admin")
+        await self.load_extension("cogs.panel")
         await self.load_extension("cogs.chat")
         self.app_logger.info("Loaded cog cogs.chat")
         for guild_id in self.guild_ids:

@@ -31,6 +31,7 @@ LEVELS = {
     ),
     **dict.fromkeys(
         [
+            "panel",
             "history_reset",
             "memory_reset",
             "chara",
@@ -322,7 +323,8 @@ def describe(ctx, name, level, opt, g, c, u):
             else "既定"
         )
         enabled = "有効" if opt["conversation"]["continuation"]["enabled"] else "無効"
-        return f"人格 {character}　モデル {opt['models']['chat']}　継続 {enabled}"
+        hint = "\n/panel で設定画面を開けます。" if level else ""
+        return f"人格 {character}　モデル {opt['models']['chat']}　継続 {enabled}{hint}"
     if name == "usage":
         return bot.usage.summary(g)
     if name == "chara_show":
