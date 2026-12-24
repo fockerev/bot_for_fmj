@@ -10,6 +10,7 @@
 | GUILD_ID | 必須 | コマンド同期先のサーバーID。複数はカンマ区切り。モニターで追加したIDはSQLiteから合流する。アクセス制限用ではない |
 | BOT_PREFIX、TZ | 任意 | コマンド接頭辞は `/`、Composeのタイムゾーンは Asia/Tokyo。月次集計はJST固定 |
 | MONITOR_OWNER_HASH、MONITOR_OPERATOR_HASH | 管理画面のみ | 別々のパスワードから生成したArgon2idハッシュ |
+| MONITOR_HOST | 任意 | Composeの追加公開先。ホストのプライベートIPv4（10/8、172.16/12、192.168/16）。未設定時は127.0.0.1のみ |
 | MONITOR_PORT | 任意 | Composeでは8080。公開ポートと内部待受を同じ値に設定 |
 | X_BEARER_TOKEN | XのHTTP接続のみ | mcp.enabled を true にして利用。Web検索には不要 |
 | X_CLIENT_ID、X_CLIENT_SECRET、X_REDIRECT_URI、INSTALL_NODE | XのOAuth接続のみ | READMEのstdio設定を使用。ComposeでNodeを組み込むときだけ INSTALL_NODE=true |

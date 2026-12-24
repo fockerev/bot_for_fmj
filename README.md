@@ -64,16 +64,73 @@ Python 3.14、discord.py、Microsoft Agent Framework Core 1.27.0 と OpenAI を�
 
 初回起動時にSQLiteをバージョン4へ移行します。旧バージョンへ戻す可能性があれば、更新前にBotを停止してデータボリュームをバックアップしてください。
 
-## SSH経由のローカルモニター
+## モニターの設定（ローカル・SSH・LAN）
 
-既定は無効。直接起動では127.0.0.1に限定し、Composeではコンテナ内の待受ポートをホストの127.0.0.1にだけ公開する。利用時は monitor.enabled を true にし、別々の十分長いパスワードから以下を2回実行してArgon2idハッシュを作成する。ハッシュだけを .env の MONITOR_OWNER_HASH と MONITOR_OPERATOR_HASH にシングルクォートで囲んで設定し再ビルドする。
+Docker Composeでは、**ループバックとLANのIPを同じポートで併用できます。** `MONITOR_HOST` を省略すると、BotのPCとSSH転送経由だけで利用できます。Pythonで直接起動する場合はループバック限定です。
+
+### 1. 初回のみモニターと認証を設定する
+
+すでにモニターを利用している場合は手順2に進んでください。初期状態では無効です。`bot/setting.yaml` の既存の `monitor` セクションで `enabled` を `true` にします。
+
+```yaml
+monitor:
+  enabled: true
+```
+
+BotのPCで、リポジトリ直下から以下を2回実行します。`owner` と `operator` にはそれぞれ異なる長いパスワードを入力してください。同じパスワードではログインできません。
 
 ```sh
 docker compose run --rm --no-deps bot python -c 'from getpass import getpass; from argon2 import PasswordHasher; print(PasswordHasher().hash(getpass()))'
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8080:127.0.0.1:8080 user@hostname
 ```
 
-手元のブラウザで http://127.0.0.1:8080/ を開く。ownerは非公開チャンネルを含む全Guildの保存済み対話を閲覧可能。operatorは概要・設定・エラーのみ。ホスト管理者からDBを隠す機能はない。ポート変更時は .env の MONITOR_PORT とSSH転送指定を合わせる。LANへの公開設定を追加しない。[モニター仕様](docs/v2/monitor_design.md)
+出力されたArgon2idハッシュをそれぞれシングルクォートで囲み、リポジトリ直下の `.env` に設定します。
+
+```dotenv
+MONITOR_OWNER_HASH='ここにowner用のハッシュを貼り付ける'
+MONITOR_OPERATOR_HASH='ここにoperator用のハッシュを貼り付ける'
+```
+
+### 2. 接続先を選ぶ
+
+以下はポート `8082` の例です。`MONITOR_PORT` の既定値は `8080` です。
+
+**ローカル・SSHのみ**で利用する場合は、`.env` に `MONITOR_PORT=8082` を設定し、`MONITOR_HOST` は省略します。
+
+**LANからも接続する場合**は、BotのPCで `ip -br -4 addr` を実行し、有線LANまたはWi-FiのIPv4アドレスを確認します。例えば `192.168.1.100/24` と表示された場合、`/24` を除いた値を `.env` に指定します。
+
+```dotenv
+MONITOR_HOST=192.168.1.100
+MONITOR_PORT=8082
+```
+
+指定できるのはBotのPCに割り当てられたプライベートIPv4（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`）です。IPが変わるとコンテナが起動できなくなるため、ルーターでのDHCP予約を推奨します。
+
+**LAN経由のHTTP通信ではパスワードや対話履歴が暗号化されません。** 信頼できるLANでのみ使用し、ルーターでインターネット側へのポート転送は行わないでください。Dockerの転送経路で送信元IPが変わる場合があります。必要に応じてDockerの公開ポートに適用されるファイアウォールでも接続元を制限してください。
+
+### 3. 反映して接続を確認する
+
+BotのPCで以下を実行します。LANを併用する場合は、`docker compose ps bot` の `PORTS` に `127.0.0.1:8082` と `192.168.1.100:8082` の両方が表示されることを確認してください。
+
+```sh
+docker compose up -d --build --force-recreate bot
+docker compose ps bot
+```
+
+| ブラウザを開く場所 | 接続先の例 |
+|---|---|
+| BotのPC | `http://127.0.0.1:8082/` |
+| SSH転送中の手元のPC | `http://localhost:8082/` |
+| 同じLANの別PC・スマホ | `http://192.168.1.100:8082/` |
+
+VS CodeのRemote - SSHでは「ポート」タブでリモートの `8082` を転送し、「転送されたアドレス」を開きます。SSHコマンドを使う場合は、手元のPCで以下を実行し、接続を維持します。`user@hostname` は普段のSSH接続先に置き換えてください。
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8082:127.0.0.1:8082 user@hostname
+```
+
+どの接続先でも、ユーザー名と手順1で入力したパスワードでログインします。`owner` は非公開チャンネルを含む全サーバーの保存済み対話を閲覧できます。`operator` は概要・設定値・エラーのみ閲覧できます。[モニター仕様](docs/v2/monitor_design.md)
+
+**LAN公開を止めるには**、`.env` から `MONITOR_HOST` を削除し、手順3のコマンドを再実行します。公開先が `127.0.0.1` だけに戻っても、SSH転送は引き続き利用できます。
 
 ### エラーを確認する
 

@@ -1,4 +1,4 @@
-"""Authenticated loopback monitor for the bot process."""
+"""Authenticated local and optional LAN monitor for the bot process."""
 
 import asyncio
 import base64
@@ -7,6 +7,7 @@ import os
 import re
 from contextlib import nullcontext
 from datetime import UTC, datetime
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 
 import discord
@@ -46,8 +47,28 @@ def failure(status):
     )
 
 
+PRIVATE_NETWORKS = tuple(
+    IPv4Network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
+
+
+def private_ipv4(host):
+    try:
+        address = IPv4Address(host)
+    except ValueError:
+        return False
+    return any(address in network for network in PRIVATE_NETWORKS)
+
+
 def create_app(bot, repo, config):
     settings = config.options["monitor"]
+    host_ip = os.getenv("MONITOR_HOST") or "127.0.0.1"
+    lan_host = None
+    if host_ip != "127.0.0.1":
+        if not private_ipv4(host_ip):
+            raise ValueError("MONITOR_HOST must be a private IPv4 address")
+        if os.getenv("BOT_MONITOR_CONTAINER") == "1":
+            lan_host = f"{host_ip}:{settings['port']}"
     hashes = {
         role: os.environ[f"MONITOR_{role.upper()}_HASH"]
         for role in ("owner", "operator")
@@ -104,9 +125,18 @@ def create_app(bot, repo, config):
 
     async def dispatch(request, call_next):
         nonlocal distinct
+        if lan_host:
+            peer = request.client.host if request.client else ""
+            if peer != "127.0.0.1" and not private_ipv4(peer):
+                return failure(403)
         host = request.headers.get("host", "").lower()
         if (
-            not re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d{1,5})?", host)
+            (
+                host != lan_host
+                and not re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d{1,5})?", host)
+            )
+            or len(request.headers.getlist("host")) != 1
+            or len(request.headers.getlist("origin")) > 1
             or request.headers.get("origin", f"http://{host}") != f"http://{host}"
         ):
             return failure(403)
