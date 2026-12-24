@@ -8,6 +8,7 @@ services:
         INSTALL_NODE: ${INSTALL_NODE:-false}
     environment:
       BOT_MONITOR_CONTAINER: "1"
+      MONITOR_HOST: ${MONITOR_HOST:-127.0.0.1}
       MONITOR_PORT: ${MONITOR_PORT:-8080}
       MONITOR_OWNER_HASH: ${MONITOR_OWNER_HASH:-}
       MONITOR_OPERATOR_HASH: ${MONITOR_OPERATOR_HASH:-}
@@ -21,7 +22,13 @@ services:
       X_BEARER_TOKEN: ${X_BEARER_TOKEN:-}
       X_REDIRECT_URI: ${X_REDIRECT_URI:-http://localhost:8080/callback}
     ports:
-      - "127.0.0.1:${MONITOR_PORT:-8080}:${MONITOR_PORT:-8080}"
+      # Compose merges identical port mappings when LAN access is not configured.
+      - host_ip: 127.0.0.1
+        target: ${MONITOR_PORT:-8080}
+        published: "${MONITOR_PORT:-8080}"
+      - host_ip: "${MONITOR_HOST:-127.0.0.1}"
+        target: ${MONITOR_PORT:-8080}
+        published: "${MONITOR_PORT:-8080}"
     volumes:
       - type: volume
         source: bot-data

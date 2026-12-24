@@ -469,3 +469,69 @@ async def test_channel_rag_owner_controls(client, setup):
     assert (await post(action="disable")).status_code == 200
     assert not db.scalar("SELECT count(*) FROM rag_fts")
     assert not db.scalar("SELECT count(*) FROM rag_channels")
+
+
+async def test_lan_monitor_requires_explicit_host_and_same_origin(
+    setup, client, monkeypatch
+):
+    from bot.monitor import create_app
+
+    address = "192.168.1.100:8082"
+    origin = f"http://{address}"
+    setup[2].options["monitor"]["port"] = 8082
+    assert (await client[0].get(origin + "/")).status_code == 403
+    monkeypatch.setenv("MONITOR_HOST", "192.168.1.100")
+    monkeypatch.setenv("BOT_MONITOR_CONTAINER", "1")
+    app = create_app(*setup)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("192.168.1.50", 4567)),
+        base_url=origin,
+        auth=OWNER,
+    ) as web:
+        assert (await web.get("/", auth=None)).status_code == 401
+        assert (await web.get("/")).status_code == 200
+        assert (await web.get("http://localhost:8082/")).status_code == 200
+        assert (await web.get("http://127.0.0.1:8082/")).status_code == 200
+        for host in ("192.168.1.101:8082", "192.168.1.100:8083", "example.org"):
+            assert (await web.get("/", headers={"Host": host})).status_code == 403
+        headers = {"Origin": origin, "X-Monitor-Action": "settings"}
+        setup[0].chat = SimpleNamespace(reset=lambda g: None)
+        body = {"revision": 0, "changes": {"tools.web_search": False}}
+        path = BASE + "settings"
+        assert (
+            await web.post(
+                path, json=body, headers=headers | {"Origin": "http://localhost:8082"}
+            )
+        ).status_code == 403
+        assert (
+            await web.post(path, json=body, headers=headers, auth=OPERATOR)
+        ).status_code == 403
+        assert (await web.post(path, json=body, headers=headers)).status_code == 200
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("203.0.113.4", 4567)),
+        base_url=origin,
+        auth=OWNER,
+    ) as web:
+        assert (
+            await web.get(
+                "/", headers={"Host": "localhost", "X-Forwarded-For": "192.168.1.50"}
+            )
+        ).status_code == 403
+
+
+def test_lan_host_restrictions(setup, client, monkeypatch):
+    from bot.monitor import create_app, private_ipv4
+
+    for ip in ("10.1.2.3", "172.16.0.4", "172.31.255.1", "192.168.1.100"):
+        assert private_ipv4(ip)
+    for host in (
+        "0.0.0.0",
+        "8.8.8.8",
+        "169.254.1.1",
+        "172.32.0.1",
+        "::",
+        "example.org",
+    ):
+        monkeypatch.setenv("MONITOR_HOST", host)
+        with pytest.raises(ValueError, match="MONITOR_HOST"):
+            create_app(*setup)

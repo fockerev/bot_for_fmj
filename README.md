@@ -66,14 +66,27 @@ Python 3.14、discord.py、Microsoft Agent Framework Core 1.27.0 と OpenAI を�
 
 ## SSH経由のローカルモニター
 
-既定は無効。直接起動では127.0.0.1に限定し、Composeではコンテナ内の待受ポートをホストの127.0.0.1にだけ公開する。利用時は monitor.enabled を true にし、別々の十分長いパスワードから以下を2回実行してArgon2idハッシュを作成する。ハッシュだけを .env の MONITOR_OWNER_HASH と MONITOR_OPERATOR_HASH にシングルクォートで囲んで設定し再ビルドする。
+既定は無効。直接起動では127.0.0.1に限定し、Composeの既定ではホストの127.0.0.1にだけ公開する。利用時は monitor.enabled を true にし、別々の十分長いパスワードから以下を2回実行してArgon2idハッシュを作成する。ハッシュだけを .env の MONITOR_OWNER_HASH と MONITOR_OPERATOR_HASH にシングルクォートで囲んで設定し再ビルドする。
 
 ```sh
 docker compose run --rm --no-deps bot python -c 'from getpass import getpass; from argon2 import PasswordHasher; print(PasswordHasher().hash(getpass()))'
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8080:127.0.0.1:8080 user@hostname
 ```
 
-手元のブラウザで http://127.0.0.1:8080/ を開く。ownerは非公開チャンネルを含む全Guildの保存済み対話を閲覧可能。operatorは概要・設定・エラーのみ。ホスト管理者からDBを隠す機能はない。ポート変更時は .env の MONITOR_PORT とSSH転送指定を合わせる。LANへの公開設定を追加しない。[モニター仕様](docs/v2/monitor_design.md)
+手元のブラウザで http://127.0.0.1:8080/ を開く。ownerは非公開チャンネルを含む全Guildの保存済み対話を閲覧可能。operatorは概要・設定・エラーのみ。ホスト管理者からDBを隠す機能はない。ポート変更時は .env の MONITOR_PORT とSSH転送指定を合わせる。[モニター仕様](docs/v2/monitor_design.md)
+
+### 信頼できるLANから直接アクセスする（Docker Composeのみ）
+
+SSH転送と併用できます。Botを動かすPCのLAN用IPv4を `ip -br -4 addr` で確認し、リポジトリ直下の `.env` に指定します。下記は例です。閲覧する端末のIPやDockerの内部IPは指定しません。
+
+```dotenv
+MONITOR_HOST=192.168.1.100
+MONITOR_PORT=8082
+```
+
+`docker compose up -d --build --force-recreate bot` で反映後、同じLANの端末から `http://192.168.1.100:8082/` に接続します。モニターの有効設定と認証は従来どおり必要です。LAN公開を止めるには `MONITOR_HOST` を削除してコンテナを再作成します。IPが変わると起動できなくなるため、DHCP予約を推奨します。
+
+**HTTPではBasic認証のパスワードや対話履歴が暗号化されません。** 信頼できるLANでのみ使用し、ルーターのポート転送や外部公開は行わないでください。Dockerの転送経路で送信元IPが変わる場合があります。必要に応じてDockerの公開ポートに適用されるファイアウォールでも接続元を制限してください。
 
 ### エラーを確認する
 
